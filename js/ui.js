@@ -6,7 +6,8 @@ import { W, now, costOf, count, maxOf, stored, has, hasAll, give, take, readyOf,
 import { iconURL, thumb, portrait, personSheet, A } from './assets.js';
 import { SKIN, HAIR, CLOTH, PANTS, SHOES } from './paint.js';
 import { sfx, setAudio } from './audio.js';
-import { R, buildingKey } from './render.js';
+import { R, buildingKey, animate } from './render.js';
+import { haptic, bump } from './fx.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,21 +39,45 @@ export function initUI(handlers) {
   setInterval(() => { refreshHUD(); if (cur && !$('#sheet').hidden) redraw(); }, 500);
 }
 
-/* ---------- the counters ---------- */
-export function refreshHUD() {
-  const s = W.s, D = W.derived; if (!s || !D) return;
-  const l0 = LEVEL_XP[s.level], l1 = LEVEL_XP[s.level + 1] || l0 + 1, pct = Math.min(100, (s.xp - l0) / (l1 - l0) * 100);
-  const u = k => { const [a, b] = D[k]; return `<span class="ut ${a < b ? 'bad' : ''}">${ic({ power: '⚡', water: '💧', sewer: '🚽' }[k], 14)}${fmt(a)}<small>/${fmt(b)}</small></span>`; };
-  const face = D.happy >= 75 ? '😄' : D.happy >= 55 ? '🙂' : D.happy >= 35 ? '😐' : '😟';
+/* ---------- the counters ----------
+   Built once; after that only the values change, so a counter can bounce while it counts up. */
+const shown = { coins: null, gems: null, pop: null };
+let hudBuilt = false;
+function buildHUD() {
   $('#hud').innerHTML = `
     <div class="row">
-      <button class="pill lv" data-hud="level"><b>${s.level}</b><i><u style="width:${pct}%"></u></i></button>
-      <button class="pill" data-hud="pop">${ic('👥', 18)}<b>${fmt(D.pop)}</b> ${ic(face, 16)}<small>${D.happy}%</small></button>
+      <button class="pill lv" data-hud="level"><b id="h-lv"></b><i><u id="h-xp"></u></i></button>
+      <button class="pill" data-hud="pop">${ic('👥', 18)}<b id="h-pop"></b> <span id="h-face"></span><small id="h-happy"></small></button>
       <span class="sp"></span>
-      <button class="pill gold" data-hud="coins">${ic(COIN, 18)}<b>${fmt(s.coins)}</b></button>
-      <button class="pill gem" data-hud="gems">${ic(GEM, 16)}<b>${fmt(s.gems)}</b></button>
+      <button class="pill gold" data-hud="coins">${ic(COIN, 18)}<b id="h-coins"></b></button>
+      <button class="pill gem" data-hud="gems">${ic(GEM, 16)}<b id="h-gems"></b></button>
     </div>
-    <button class="utils" data-hud="utils">${u('power')}${u('water')}${u('sewer')}</button>`;
+    <button class="utils" data-hud="utils" id="h-utils"></button>`;
+  hudBuilt = true;
+}
+/* a number counting toward its new value */
+function countTo(id, key, v) {
+  const el = document.getElementById(id); if (!el) return;
+  if (shown[key] == null || Math.abs(v - shown[key]) < 1) { shown[key] = v; el.textContent = fmt(v); return; }
+  const from = shown[key], t0 = performance.now(), d = 450;
+  shown[key] = v;
+  const step = t => { const k = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(Math.round(from + (v - from) * e)); if (k < 1 && shown[key] === v) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+let lastFace = '', lastUt = '', lastLv = 0;
+export function refreshHUD() {
+  const s = W.s, D = W.derived; if (!s || !D) return;
+  if (!hudBuilt) buildHUD();
+  const l0 = LEVEL_XP[s.level], l1 = LEVEL_XP[s.level + 1] || l0 + 1, pct = Math.min(100, (s.xp - l0) / (l1 - l0) * 100);
+  if (lastLv !== s.level) { $('#h-lv').textContent = s.level; if (lastLv) bump('[data-hud="level"]'); lastLv = s.level; }
+  $('#h-xp').style.width = pct + '%';
+  countTo('h-coins', 'coins', s.coins); countTo('h-gems', 'gems', s.gems); countTo('h-pop', 'pop', D.pop);
+  const face = D.happy >= 75 ? '😄' : D.happy >= 55 ? '🙂' : D.happy >= 35 ? '😐' : '😟';
+  if (face !== lastFace) { $('#h-face').innerHTML = ic(face, 16); lastFace = face; }
+  $('#h-happy').textContent = D.happy + '%';
+  const u = k => { const [a, b] = D[k]; return `<span class="ut ${a < b ? 'bad' : ''}">${ic({ power: '⚡', water: '💧', sewer: '🚽' }[k], 14)}${fmt(a)}<small>/${fmt(b)}</small></span>`; };
+  const ut = u('power') + u('water') + u('sewer');
+  if (ut !== lastUt) { $('#h-utils').innerHTML = ut; lastUt = ut; }
   const ob = document.querySelector('[data-dk="orders"]'); if (ob) ob.classList.toggle('alert', s.orders.some(o => !o.done && hasAll(o.items)));
 }
 
@@ -85,7 +110,10 @@ function onSheetClick(e) {
 }
 export function toast(msg, kind = '') {
   const t = document.createElement('div'); t.className = 'toast ' + kind; t.innerHTML = msg;
-  $('#toasts').appendChild(t); setTimeout(() => t.classList.add('go'), 2200); setTimeout(() => t.remove(), 2700);
+  $('#toasts').appendChild(t);
+  if (kind.includes('stay')) return t;
+  setTimeout(() => t.classList.add('go'), 2200); setTimeout(() => t.remove(), 2700);
+  return t;
 }
 const fail = msg => { toast(msg, 'bad'); sfx('error'); };
 const costTag = (c, e = COIN) => `${ic(e, 14)}${fmt(c)}`;
@@ -165,7 +193,7 @@ function homePanel(b) {
     ${miss.length ? miss.map(m => `<div class="warn">${ic({ road: '🚧', power: '⚡', water: '💧', sewer: '🚽', smog: '😷' }[m], 16)} ${issue[m]}</div>`).join('') : ''}
     <div class="svcs">Services in reach: ${svc}</div>${up}`;
 }
-ACT.upgrade = () => { const b = R.sel; const r = upgradeHome(b); if (r) { sfx('upgrade'); H.celebrate(b, `+${fmt(r.coins)}`); toast(`${ic('⬆️', 16)} Home upgraded! ${ic(COIN, 14)}+${fmt(r.coins)} · +${r.xp} XP`); } else fail('Missing goods'); };
+ACT.upgrade = () => { const b = R.sel; const r = upgradeHome(b); if (r) { sfx('upgrade'); haptic(15); animate(b, 'pop'); closeSheet(); H.celebrate(b, `+${fmt(r.coins)}`, null, [COIN, 'coins', 6]); setTimeout(() => H.celebrate(b, '', null, ['⭐', 'xp', 3]), 250); toast(`${ic('⬆️', 16)} Home upgraded! ${ic(COIN, 14)}+${fmt(r.coins)} · +${r.xp} XP`); } else fail('Missing goods'); };
 ACT.reroll = () => { if (!rerollNeeds(R.sel)) fail('Not enough gems'); else sfx('tap'); };
 
 function slotsHTML(b) {
@@ -179,7 +207,7 @@ function slotsHTML(b) {
   const ready = readyOf(b).length, running = b.q.some(x => x.end > t);
   return `<div class="slots">${out.join('')}</div><div class="row">${ready ? `<button class="btn green" data-a="collect">${ic('📥', 14)} Collect ${ready}</button>` : ''}${running ? `<button class="btn gem" data-a="speed">${ic(GEM, 12)}${speedUpCost(Math.max(...b.q.filter(x => x.end > t).map(x => x.end - t)))} Rush</button>` : ''}</div>`;
 }
-ACT.collect = () => { const b = R.sel; const n = collect(b); if (n) { sfx('collect'); H.celebrate(b, `+${n}`); } else if (stored() >= W.s.cap) fail('Storage is full'); };
+ACT.collect = () => { const b = R.sel; const it = readyOf(b)[0] && readyOf(b)[0].item; const n = collect(b); if (n) { sfx('collect'); haptic(); animate(b, 'pop'); H.celebrate(b, `+${n}`, null, [ITEMS[it].icon, 'item', n]); } else if (stored() >= W.s.cap) fail('Storage is full'); };
 ACT.make = v => { const b = R.sel; const r = startMaking(b, v); if (r === 'full') fail('All slots are busy'); else if (r === 'missing') fail('Missing ingredients'); else sfx('tap'); };
 function recipeRow(it, locked) {
   const needs = it.needs ? Object.entries(it.needs).map(([id, n]) => `<span class="ing ${has(id, n) ? 'ok' : ''}">${ic(ITEMS[id].icon, 14)}${W.s.items[id] || 0}/${n}</span>`).join('') : '';
@@ -205,7 +233,7 @@ function hallPanel() {
     <button class="btn green big wide" data-a="tax" ${s.tax < 1 ? 'disabled' : ''}>${ic('🪙', 16)} Collect taxes</button>
     <p class="hint">Taxes grow with your population and its happiness.</p>${cityStats()}`;
 }
-ACT.tax = () => { const c = collectTax(); if (c) { sfx('coin'); H.celebrate(W.s.b.find(b => b.t === 'cityhall'), `+${fmt(c)}`); } };
+ACT.tax = () => { const c = collectTax(); if (c) { sfx('coin'); haptic(); H.celebrate(W.s.b.find(b => b.t === 'cityhall'), `+${fmt(c)}`, null, [COIN, 'coins', Math.ceil(Math.log2(c + 1))]); } };
 function cityStats() {
   const D = W.derived, s = W.s;
   const li = (e, a, b) => `<div class="li">${ic(e, 16)}<span>${a}</span><b>${b}</b></div>`;
@@ -371,8 +399,8 @@ ACT.rename = () => { const n = prompt('City name', W.s.name); if (n && n.trim())
 ACT.cityinfo = () => { closeSheet(); openCityInfo(); };
 ACT.help = () => { closeSheet(); help(); };
 ACT.export = () => { const t = exportSave(); try { navigator.clipboard.writeText(t); toast('Backup copied to the clipboard'); } catch (e) { prompt('Copy this backup', t); } };
-ACT.import = () => { const t = prompt('Paste a backup'); if (t) { if (importSave(t)) { toast('City restored'); location.reload(); } else fail('That backup did not work'); } };
-ACT.reset = () => confirmBox('Start a new city?', 'This city will be gone for good.', () => { resetCity(); location.reload(); });
+ACT.import = () => { const t = prompt('Paste a backup'); if (t) { if (importSave(t)) { toast('City restored'); W.noSave = true; setTimeout(() => location.reload(), 300); } else fail('That backup did not work'); } };
+ACT.reset = () => confirmBox('Start a new city?', 'This city will be gone for good.', () => { resetCity().then(() => location.reload()); });
 function help() {
   modal(`<button class="x" data-a="mclose">✕</button><h2>How to play</h2><div class="helps">
     <p>${ic('🛣️', 18)} <b>Roads</b> connect everything to the highway. Drag to draw them.</p>

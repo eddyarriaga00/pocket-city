@@ -29,8 +29,8 @@ export const Agents = {
   update(dt) {
     const D = W.derived, s = W.s; if (!D) return;
     this.t += dt;
-    const roads = [];
-    for (let k = 0; k < MAP * MAP; k++) if (s.road[k] && D.conn[k]) roads.push(k);
+    if (this.connRef !== D.conn) { this.connRef = D.conn; this.roads = []; for (let k = 0; k < MAP * MAP; k++) if (s.road[k] && D.conn[k]) this.roads.push(k); }
+    const roads = this.roads;
     const nCar = roads.length < 3 ? 0 : Math.min(36, 3 + Math.floor(D.pop / 45), Math.floor(roads.length / 2));
     const nPed = roads.length < 2 ? 0 : Math.min(56, 4 + Math.floor(D.pop / 28), roads.length * 2);
     while (this.cars.length < nCar) this.cars.push(spawn('car', roads));

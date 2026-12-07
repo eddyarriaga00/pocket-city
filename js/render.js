@@ -17,12 +17,14 @@ export function initRender(cv) {
 }
 export function resize() {
   R.dpr = Math.min(3, window.devicePixelRatio || 1);
+  const was = R.zMax;
   const w = innerWidth, h = innerHeight;
   R.cv.width = Math.round(w * R.dpr); R.cv.height = Math.round(h * R.dpr);
   R.cv.style.width = w + 'px'; R.cv.style.height = h + 'px';
   R.w = R.cv.width; R.h = R.cv.height;
-  R.zMin = 1; R.zMax = Math.max(3, Math.round(R.dpr * 2));
+  R.zMin = 1; R.zMax = Math.max(4, Math.round(R.dpr * 3));
   R.cam.z = Math.max(R.zMin, Math.min(R.zMax, R.cam.z));
+  R.zHome = Math.max(2, Math.round(R.dpr * 1.25));
 }
 /* tile corner -> world pixel; world pixel <-> device pixel */
 export const tx = (i, j) => (i - j) * 32, ty = (i, j) => (i + j) * 16;
@@ -57,6 +59,66 @@ export function buildingKey(b, t) {
 }
 const DECO = [null, 'tree0', 'tree1', 'tree2', 'tree3', 'pine0', 'pine1', 'pine2', 'bush0', 'rocks0', 'rocks1'];
 
+/* ---------- the ground, cached ----------
+   All land, sand and road tiles are drawn once into a day canvas and a night canvas (rebuilt only when the ground
+   changes: a road, a land purchase). The sea is one repeating pattern of animated water tiles under it all, so it
+   reaches past the edges of the map. */
+const G = { ver: -1, day: null, night: null, x0: -MAP * 32 - 40, y0: -8, w: MAP * 64 + 80, h: MAP * 32 + 56, cells: [], cellK: '' };
+function buildGround() {
+  const s = W.s;
+  G.ver = W.groundVer;
+  for (const which of ['day', 'night']) {
+    if (!G[which]) { G[which] = document.createElement('canvas'); G[which].width = G.w; G[which].height = G.h; }
+    const c = G[which].getContext('2d'), src = A[which];
+    c.clearRect(0, 0, G.w, G.h);
+    const put = (key, i, j) => { const sp = A.meta.s[key]; if (sp) c.drawImage(src, sp[0], sp[1], sp[2], sp[3], tx(i, j) - sp[4] - G.x0, ty(i, j) - sp[5] - G.y0, sp[2], sp[3]); };
+    for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
+      const k = idx(i, j), tr = s.terrain[k];
+      if (s.road[k]) put('road' + roadMask(i, j), i, j);
+      else if (tr === 1) put('grass' + (H(i, j) % 4), i, j);
+      else if (tr === 2) put('sand' + (H(i, j) % 2), i, j);
+    }
+    /* land not yet bought is shaded */
+    c.fillStyle = which === 'day' ? 'rgba(14,24,48,0.32)' : 'rgba(4,8,20,0.38)'; c.beginPath();
+    for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
+      const tr = s.terrain[idx(i, j)]; if (tr === 0 || tr === 3 || unlockedAt(i, j)) continue;
+      const x = tx(i, j) - G.x0, y = ty(i, j) - G.y0; c.moveTo(x, y); c.lineTo(x + 32, y + 16); c.lineTo(x, y + 32); c.lineTo(x - 32, y + 16); c.closePath();
+    }
+    c.fill();
+    /* a darker seam along the edge of bought land */
+    c.strokeStyle = which === 'day' ? 'rgba(255,255,255,0.28)' : 'rgba(150,180,255,0.2)'; c.lineWidth = 1; c.beginPath();
+    for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
+      if (!unlockedAt(i, j)) continue;
+      const x = tx(i, j) - G.x0, y = ty(i, j) - G.y0;
+      if (inMap(i, j - 1) && !unlockedAt(i, j - 1) && s.terrain[idx(i, j - 1)] % 3) { c.moveTo(x + 0.5, y + 0.5); c.lineTo(x + 32.5, y + 16.5); }
+      if (inMap(i - 1, j) && !unlockedAt(i - 1, j) && s.terrain[idx(i - 1, j)] % 3) { c.moveTo(x - 0.5, y + 0.5); c.lineTo(x - 32.5, y + 16.5); }
+      if (inMap(i + 1, j) && !unlockedAt(i + 1, j) && s.terrain[idx(i + 1, j)] % 3) { c.moveTo(x + 32.5, y + 16.5); c.lineTo(x + 0.5, y + 32.5); }
+      if (inMap(i, j + 1) && !unlockedAt(i, j + 1) && s.terrain[idx(i, j + 1)] % 3) { c.moveTo(x - 32.5, y + 16.5); c.lineTo(x - 0.5, y + 32.5); }
+    }
+    c.stroke();
+  }
+}
+/* one 128x64 cell of sea (two tiles each way, so neighbours ripple out of step), for the current frame and light */
+function seaPattern(c, wf) {
+  const key = wf + '/' + A.blendK;
+  if (G.cellK !== key) {
+    G.cellK = key;
+    const cv = G.cell || (G.cell = document.createElement('canvas')); cv.width = 128; cv.height = 64;
+    const x = cv.getContext('2d'); x.imageSmoothingEnabled = false;
+    /* back to front, so each tile's lip is covered by the next, as on the map */
+    for (let j = -6; j <= 8; j++) for (let i = -6; i <= 8; i++) {
+      const X = (i - j) * 32, Y = (i + j) * 16;
+      if (X < -40 || X > 168 || Y < -48 || Y > 72) continue;
+      const sp = A.meta.s['water' + ((wf + (((i + j) & 1) * 2 + (i & 1))) % 4)];
+      x.drawImage(A.blend, sp[0], sp[1], sp[2], sp[3], X - sp[4], Y - sp[5], sp[2], sp[3]);
+    }
+    G.pat = null;
+  }
+  if (!G.pat) G.pat = c.createPattern(G.cell, 'repeat');
+  return G.pat;
+}
+export function groundBounds() { return G; }
+
 /* day and night: a day lasts eight minutes */
 export function dayPhase(t) { return ((t / 1000) % 480) / 480; }
 function nightOf(p) {
@@ -69,40 +131,31 @@ export function frame(t, dt) {
   R.night = R.forceNight != null ? R.forceNight : R.dayCycle ? nightOf(dayPhase(t)) * 0.92 : 0;
   setNight(R.night);
   R.ox = Math.round(R.w / 2 - cam.x * z); R.oy = Math.round(R.h / 2 - cam.y * z);
-  if (R.shake > 0) { R.ox += Math.round((Math.random() - 0.5) * R.shake * z); R.oy += Math.round((Math.random() - 0.5) * R.shake * z); R.shake *= 0.85; if (R.shake < 0.3) R.shake = 0; }
-  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (R.shake > 0) { if (!R.calm) { R.ox += Math.round((Math.random() - 0.5) * R.shake * z); R.oy += Math.round((Math.random() - 0.5) * R.shake * z); } R.shake *= Math.exp(-dt * 9); if (R.shake < 0.3) R.shake = 0; }
   const n = R.night;
-  c.fillStyle = `rgb(${Math.round(42 - 30 * n)},${Math.round(116 - 80 * n)},${Math.round(186 - 110 * n)})`;
-  c.fillRect(0, 0, R.w, R.h);
   c.imageSmoothingEnabled = false;
   c.setTransform(z, 0, 0, z, R.ox, R.oy);
+  const [wl, wt] = toWorld(0, 0), [wr, wb] = toWorld(R.w, R.h);
+  /* the sea, everywhere */
+  const wf = Math.floor(t / 450) % 4;
+  c.fillStyle = seaPattern(c, wf);
+  c.fillRect(Math.floor(wl) - 1, Math.floor(wt) - 1, Math.ceil(wr - wl) + 3, Math.ceil(wb - wt) + 3);
+  /* the land, from the cache: just the part on screen */
+  if (G.ver !== W.groundVer) buildGround();
+  {
+    const sx = Math.max(0, Math.floor(wl - G.x0) - 1), sy = Math.max(0, Math.floor(wt - G.y0) - 1);
+    const ex = Math.min(G.w, Math.ceil(wr - G.x0) + 1), ey = Math.min(G.h, Math.ceil(wb - G.y0) + 1);
+    if (ex > sx && ey > sy) {
+      if (n < 1) c.drawImage(G.day, sx, sy, ex - sx, ey - sy, G.x0 + sx, G.y0 + sy, ex - sx, ey - sy);
+      if (n > 0) { c.globalAlpha = Math.min(1, n); c.drawImage(G.night, sx, sy, ex - sx, ey - sy, G.x0 + sx, G.y0 + sy, ex - sx, ey - sy); c.globalAlpha = 1; }
+    }
+  }
 
   /* the visible tiles */
   const corners = [[0, 0], [R.w, 0], [0, R.h], [R.w, R.h]].map(([x, y]) => screenToTileF(x, y));
   const i0 = Math.max(0, Math.floor(Math.min(...corners.map(p => p[0]))) - 2), i1 = Math.min(MAP - 1, Math.ceil(Math.max(...corners.map(p => p[0]))) + 1);
   const j0 = Math.max(0, Math.floor(Math.min(...corners.map(p => p[1]))) - 2), j1 = Math.min(MAP - 1, Math.ceil(Math.max(...corners.map(p => p[1]))) + 4);
-  const [wl, wt] = toWorld(0, 0), [wr, wb] = toWorld(R.w, R.h);
   const vis = (i, j, up = 0) => { const x = tx(i, j), y = ty(i, j); return x + 32 > wl - 64 && x - 32 < wr + 64 && y + 40 > wt && y - up < wb + 16; };
-  const wf = Math.floor(t / 450) % 4;
-  /* water first (it sits lower), then the land */
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-    const k = idx(i, j), tr = s.terrain[k];
-    if ((tr === 0 || tr === 3) && vis(i, j)) drawSpr('water' + ((wf + (H(i, j) & 1)) % 4), tx(i, j), ty(i, j));
-  }
-  const locked = [];
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-    const k = idx(i, j), tr = s.terrain[k];
-    if (!vis(i, j)) continue;
-    if (s.road[k]) drawSpr('road' + roadMask(i, j), tx(i, j), ty(i, j));
-    else if (tr === 1) drawSpr('grass' + (H(i, j) % 4), tx(i, j), ty(i, j));
-    else if (tr === 2) drawSpr('sand' + (H(i, j) % 2), tx(i, j), ty(i, j));
-    if (tr !== 0 && tr !== 3 && !unlockedAt(i, j)) locked.push([i, j]);
-  }
-  if (locked.length) {
-    c.fillStyle = 'rgba(14,24,48,0.32)'; c.beginPath();
-    for (const [i, j] of locked) { const x = tx(i, j), y = ty(i, j); c.moveTo(x, y); c.lineTo(x + 32, y + 16); c.lineTo(x, y + 32); c.lineTo(x - 32, y + 16); c.closePath(); }
-    c.fill();
-  }
   /* overlays on the ground: the placement footprint, a road draft, a service's reach */
   drawGroundOverlays(c);
 
@@ -139,9 +192,28 @@ export function frame(t, dt) {
   drawFloaters(c, dt);
 }
 
+/* a building that has just landed, been upgraded or finished: it drops in and squashes, or bounces in place */
+const anims = new WeakMap();
+export function animate(b, kind = 'drop') { anims.set(b, { t0: performance.now(), kind, landed: false }); }
+const easeOutBack = k => 1 + 2.70158 * Math.pow(k - 1, 3) + 1.70158 * Math.pow(k - 1, 2);
 function drawBuilding(b, t) {
   const key = buildingKey(b, t);
-  const s = drawSpr(key, tx(b.i, b.j), ty(b.i, b.j), 1);
+  const an = anims.get(b);
+  let s;
+  if (an) {
+    const B = BUILD[b.t], e = (performance.now() - an.t0) / 1000, fall = an.kind === 'drop' ? 0.2 : 0;
+    let dy = 0, sx = 1, sy = 1;
+    if (e < fall) { const k = e / fall; dy = -18 * (1 - k * k); sy = 1.06; sx = 0.96; }
+    else {
+      if (!an.landed) { an.landed = true; dust(b); if (an.kind === 'drop') { R.shake = Math.max(R.shake, 1.5 + B.w * 0.5); } }
+      const k = (e - fall) / 0.42, w = Math.sin(k * Math.PI * 2.2) * Math.exp(-k * 4.5) * (an.kind === 'drop' ? 1 : 0.8);
+      sy = 1 - 0.2 * w; sx = 1 + 0.14 * w;
+      if (k >= 1) anims.delete(b);
+    }
+    const ox = tx(b.i + B.w / 2, b.j + B.d / 2), oy = ty(b.i + B.w / 2, b.j + B.d / 2) + 2;
+    const c = R.ctx; c.save(); c.translate(ox, oy + dy); c.scale(sx, sy); c.translate(-ox, -oy);
+    s = drawSpr(key, tx(b.i, b.j), ty(b.i, b.j), 1); c.restore();
+  } else s = drawSpr(key, tx(b.i, b.j), ty(b.i, b.j), 1);
   if (R.sel === b && s) {
     /* a soft white pulse over the footprint */
     const B = BUILD[b.t], c = R.ctx, x = tx(b.i, b.j), y = ty(b.i, b.j), a = 0.25 + 0.15 * Math.sin(t / 180);
@@ -156,12 +228,26 @@ function drawBuilding(b, t) {
     if (b.t === 'home' && b.lvl <= 3 && R.night > 0.3 && Math.random() < 0.3) R.particles.push(puff(x + 4, y + 16 - 30 - (b.lvl === 3 ? 18 : 0), 0.5));
   }
 }
+/* a ring of dust around a footprint */
+export function dust(b, n) {
+  const B = BUILD[b.t] || { w: 1, d: 1 }, w = B.w, d = B.d;
+  n = n || 8 + w * 4;
+  for (let k = 0; k < n; k++) {
+    const side = k % 4, u = Math.random();
+    const [i, j] = side === 0 ? [b.i + u * w, b.j + d] : side === 1 ? [b.i + w, b.j + u * d] : side === 2 ? [b.i + u * w, b.j] : [b.i, b.j + u * d];
+    const x = tx(i, j), y = ty(i, j), cx = tx(b.i + w / 2, b.j + d / 2), cy = ty(b.i + w / 2, b.j + d / 2);
+    const a = Math.atan2(y - cy, x - cx);
+    R.particles.push({ x, y, vx: Math.cos(a) * (14 + Math.random() * 16), vy: Math.sin(a) * (8 + Math.random() * 8) - 6, life: 0, max: 0.45 + Math.random() * 0.35, s: 0.7 + Math.random() * 0.5, dust: true });
+  }
+}
 const puff = (x, y, s, steam) => ({ x, y, vx: 4 + Math.random() * 3, vy: -8 - Math.random() * 4, life: 0, max: 3 + Math.random() * 2, s, steam });
 function drawParticles(c, dt) {
   const n = R.night;
   for (const p of R.particles) {
-    p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.995;
-    const k = p.life / p.max, r = Math.round((2 + k * 6) * p.s);
+    p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.dust) { p.vx *= Math.exp(-dt * 5); p.vy *= Math.exp(-dt * 5); } else p.vx *= 0.995;
+    const k = p.life / p.max, r = Math.round((p.dust ? 3 + k * 4 : 2 + k * 6) * p.s);
+    if (p.dust) { c.fillStyle = `rgba(${Math.round(222 * (1 - n * 0.55))},${Math.round(206 * (1 - n * 0.55))},${Math.round(176 * (1 - n * 0.45))},${(1 - k) * 0.8})`; c.fillRect(Math.round(p.x - r / 2), Math.round(p.y - r / 2), r, r); continue; }
     const g = p.steam ? 240 : 180 - k * 30;
     c.fillStyle = `rgba(${Math.round(g * (1 - n * 0.6))},${Math.round(g * (1 - n * 0.6))},${Math.round((g + 10) * (1 - n * 0.5))},${(1 - k) * 0.55})`;
     c.fillRect(Math.round(p.x - r / 2), Math.round(p.y - r / 2), r, r);

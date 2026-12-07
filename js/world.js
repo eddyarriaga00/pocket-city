@@ -5,7 +5,9 @@ import { MAP, BLOCK, BUILD, ITEMS, RAW, HOME_POP, HOME_NEED, HOME_MAX, LEVEL_XP,
 export const SAVE_KEY = 'pocketcity.v1';
 export const now = () => Date.now();
 const N = MAP * MAP;
-export const W = { s: null, derived: null, events: [], listeners: new Set() };
+export const W = { s: null, derived: null, events: [], listeners: new Set(), groundVer: 1 };
+/* the ground changed (roads, land): the renderer redraws its cache */
+export const touchGround = () => { W.groundVer++; };
 export const emit = (type, data) => { for (const f of W.listeners) f(type, data); };
 
 /* terrain: 0 water, 1 grass, 2 sand. deco: 0 none, 1-4 trees, 5-7 pines, 8 bush, 9-10 rocks */
@@ -66,7 +68,7 @@ export function newCity(seed = (Math.random() * 1e9) | 0, mayor = null, name = '
   /* City Hall and the storage yard stand by the highway */
   for (const [t, i, j] of [['cityhall', 21, 26], ['storage', 24, 28]]) { const bb = place(t, i, j, true); bb.done = 0; }
   for (let k = 0; k < 3; k++) newOrder();
-  refresh();
+  touchGround(); refresh();
   return s;
 }
 
@@ -150,11 +152,12 @@ export function buildRoads(tiles) {
   if (s.coins < c) return -1;
   s.coins -= c;
   for (const [i, j] of ok) { const k = idx(i, j); s.road[k] = 1; s.deco[k] = 0; }
+  touchGround();
   addXP(Math.ceil(ok.length / 2));
   refresh(); save();
   return ok.length;
 }
-export function removeRoad(i, j) { const k = idx(i, j); if (W.s.road[k] !== 1) return false; W.s.road[k] = 0; refresh(); save(); return true; }
+export function removeRoad(i, j) { const k = idx(i, j); if (W.s.road[k] !== 1) return false; W.s.road[k] = 0; touchGround(); refresh(); save(); return true; }
 export function clearDeco(i, j) { const k = idx(i, j); if (!W.s.deco[k] || W.s.coins < 20) return false; W.s.deco[k] = 0; W.s.coins -= 20; addXP(1); save(); return true; }
 
 /* ---------- land ---------- */
@@ -168,7 +171,7 @@ export function landOffer(bi, bj) {
 }
 export function buyLand(o) {
   const s = W.s; if (s.coins < o.coins || s.level < o.lvl) return false;
-  s.coins -= o.coins; s.unlocked[o.bj * (MAP / BLOCK) + o.bi] = 1; s.landBought++;
+  s.coins -= o.coins; s.unlocked[o.bj * (MAP / BLOCK) + o.bi] = 1; s.landBought++; touchGround();
   addXP(25 + s.landBought * 10); refresh(); save(); return true;
 }
 
@@ -312,7 +315,7 @@ export function refresh() {
     }
     b.road = on;
     b.cx = b.i + B.w / 2; b.cy = b.j + B.d / 2;
-    if (b.done && b.done <= t) b.done = 0;
+    if (b.done && b.done <= t) { b.done = 0; emit('finished', b); }
   }
   const live = s.b.filter(b => !b.done && b.road);
   for (const b of live) { const B = BUILD[b.t]; if (B.power) D.power[0] += B.power; if (B.water) D.water[0] += B.water; if (B.sewer) D.sewer[0] += B.sewer; }
@@ -365,25 +368,58 @@ export function collectTax() {
 /* ---------- saving ---------- */
 let saveT = 0;
 export function save(force = false) {
-  if (!W.s) return;
+  if (!W.s || W.noSave) return;
   const t = now();
   if (!force && t - saveT < 1500) { clearTimeout(save.tm); save.tm = setTimeout(() => save(true), 1600); return; }
   saveT = t; W.s.t = t;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(W.s)); } catch (e) { console.warn('save failed', e); }
+  const json = JSON.stringify(W.s);
+  try { localStorage.setItem(SAVE_KEY, json); } catch (e) { console.warn('save failed', e); }
+  idbPut(json);
 }
-export function load() {
+/* a second copy in IndexedDB: iOS keeps it longer for home-screen apps, and it survives a cleared localStorage */
+let dbp = null;
+function db() {
+  if (!dbp) dbp = new Promise((res, rej) => { try { const q = indexedDB.open('pocketcity', 1); q.onupgradeneeded = () => q.result.createObjectStore('saves'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); } catch (e) { rej(e); } });
+  return dbp;
+}
+function idbPut(json) { db().then(d => d.transaction('saves', 'readwrite').objectStore('saves').put(json, SAVE_KEY)).catch(() => {}); }
+function idbGet() { return db().then(d => new Promise(res => { const q = d.transaction('saves').objectStore('saves').get(SAVE_KEY); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); })).catch(() => null); }
+/* load whichever copy is newer */
+export async function loadBest() {
+  let a = null, b = null;
+  try { a = localStorage.getItem(SAVE_KEY); } catch (e) {}
+  b = await Promise.race([idbGet(), new Promise(r => setTimeout(() => r(null), 1500))]);
+  const pa = parse(a), pb = parse(b);
+  const s = pa && pb ? (pb.t > pa.t ? pb : pa) : pa || pb;
+  if (!s) return null;
+  W.s = migrate(s); rebuildGrid(); touchGround(); refresh();
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+  return W.s;
+}
+function parse(raw) {
   try {
-    const raw = localStorage.getItem(SAVE_KEY); if (!raw) return null;
+    if (!raw) return null;
     const s = JSON.parse(raw);
     if (!s || s.v !== 1 || !Array.isArray(s.b)) return null;
-    /* sanity: numbers stay numbers */
     for (const k of ['coins', 'gems', 'xp', 'level', 'cap']) if (typeof s[k] !== 'number' || !isFinite(s[k])) return null;
-    W.s = s; rebuildGrid(); refresh();
     return s;
-  } catch (e) { console.warn('load failed', e); return null; }
+  } catch (e) { return null; }
+}
+/* older saves get the fields added since */
+export function migrate(s) {
+  s.settings = s.settings || {};
+  s.stats = s.stats || {};
+  s.ach = s.ach || {};
+  return s;
+}
+export function load() {
+  let raw = null; try { raw = localStorage.getItem(SAVE_KEY); } catch (e) {}
+  const s = parse(raw); if (!s) return null;
+  W.s = migrate(s); rebuildGrid(); touchGround(); refresh();
+  return s;
 }
 export function exportSave() { return btoa(unescape(encodeURIComponent(JSON.stringify(W.s)))); }
 export function importSave(txt) {
-  try { const s = JSON.parse(decodeURIComponent(escape(atob(txt.trim())))); if (s.v !== 1 || !Array.isArray(s.b)) return false; W.s = s; rebuildGrid(); refresh(); save(true); return true; } catch (e) { return false; }
+  try { const s = JSON.parse(decodeURIComponent(escape(atob(txt.trim())))); if (s.v !== 1 || !Array.isArray(s.b)) return false; W.s = migrate(s); rebuildGrid(); touchGround(); refresh(); save(true); return true; } catch (e) { return false; }
 }
-export function resetCity() { localStorage.removeItem(SAVE_KEY); }
+export function resetCity() { W.noSave = true; clearTimeout(save.tm); try { localStorage.removeItem(SAVE_KEY); } catch (e) {} return db().then(d => new Promise(r => { const tr = d.transaction('saves', 'readwrite'); tr.objectStore('saves').delete(SAVE_KEY); tr.oncomplete = r; tr.onerror = r; })).catch(() => {}); }

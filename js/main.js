@@ -1,10 +1,11 @@
 /* PocketCity: start up, the loop, and what a tap means in each mode (looking around, placing a building, drawing
    roads, bulldozing). */
-import { BUILD, MAP } from './data.js';
+import { BUILD, MAP, ITEMS } from './data.js';
 import { loadAll } from './assets.js';
-import { W, newCity, load, save, tick, refresh, build, canPlace, moveBuilding, buildRoads, canRoad, removeRoad, clearDeco, demolish, collect, collectTax, readyOf, grid, idx, inMap, byUid, costOf, emit, canUpgradeHome, isRoad, unlockedAt } from './world.js';
-import { R, initRender, frame, centerOn, screenToTile, toWorld, tx, ty, floatText, bubbles, clampCam } from './render.js';
-import { initInput, zoomAt } from './input.js';
+import { W, newCity, loadBest, save, tick, refresh, build, canPlace, moveBuilding, buildRoads, canRoad, removeRoad, clearDeco, demolish, collect, collectTax, readyOf, grid, idx, inMap, byUid, costOf, emit, canUpgradeHome, isRoad, unlockedAt } from './world.js';
+import { R, initRender, frame, centerOn, screenToTile, toWorld, toScreen, tx, ty, floatText, bubbles, animate, dust } from './render.js';
+import { initInput, zoomTo, camUpdate, panTo } from './input.js';
+import { fly, haptic, confetti, flash, calm } from './fx.js';
 import { Agents } from './agents.js';
 import { initAudio, sfx } from './audio.js';
 import * as UI from './ui.js';
@@ -24,7 +25,7 @@ bar.addEventListener('click', e => {
   else if (b.dataset.p === 'ok') { if (R.mode === 'place') H.confirmPlace(); else if (R.mode === 'road') H.confirmRoad(); }
 });
 
-let roadAnchor = null;
+let roadAnchor = null, booting = true;
 const H = {
   tap(sx, sy) {
     const [wx, wy] = toWorld(sx, sy);
@@ -38,8 +39,8 @@ const H = {
       if (Math.abs(wx - bb.x) > 11 || Math.abs(wy - bb.y) > 12) continue;
       if (bb.land) { UI.openLand(bb.land); return; }
       const b = bb.b; if (!b) continue;
-      if (b.t === 'cityhall') { const c = collectTax(); if (c) { sfx('coin'); H.celebrate(b, '+' + UI.fmt(c)); } return; }
-      if (readyOf(b).length) { const n = collect(b); if (n) { sfx('collect'); H.celebrate(b, '+' + n); } else { UI.toast('Storage is full! Upgrade it or sell something.', 'bad'); sfx('error'); } return; }
+      if (b.t === 'cityhall') { const c = collectTax(); if (c) { sfx('coin'); haptic(); H.celebrate(b, '+' + UI.fmt(c), null, ['🪙', 'coins', Math.ceil(Math.log2(c + 1))]); } return; }
+      if (readyOf(b).length) { const it = readyOf(b)[0].item, n = collect(b); if (n) { sfx('collect'); haptic(); animate(b, 'pop'); H.celebrate(b, '+' + n, null, [ITEMS[it].icon, 'item', n]); } else { UI.toast('Storage is full! Upgrade it or sell something.', 'bad'); sfx('error'); } return; }
       UI.openBuilding(b); return;
     }
     const a = Agents.hit(wx, wy);
@@ -51,7 +52,7 @@ const H = {
     if (UI.sheetOpen()) UI.closeSheet();
   },
   hover(t) { R.hover = t; },
-  zoom(z, x, y) { zoomAt(z, x, y); },
+  zoom(z, x, y) { zoomTo(z, x, y); },
   escape() {
     if (R.mode === 'place' && R.ghost && R.ghost.move) { /* back where it was */ }
     R.ghost = null; R.roadDraft = null; roadAnchor = null; R.overlay = null; setMode('view'); UI.closeModal();
@@ -71,10 +72,11 @@ const H = {
   confirmPlace() {
     const g = R.ghost; if (!g) return;
     if (g.move) { if (moveBuilding(g.move, g.i, g.j)) { sfx('build'); H.escape(); } else { sfx('error'); UI.toast('It doesn’t fit there', 'bad'); } return; }
-    const r = build(g.t, g.i, g.j);
+    const cost = costOf(g.t), r = build(g.t, g.i, g.j);
     if (typeof r === 'string') { sfx('error'); UI.toast(r === 'coins' ? 'Not enough coins' : r === 'locked' ? 'Buy this land first' : 'It doesn’t fit there', 'bad'); return; }
     r.doneSpan = r.done - Date.now();
-    sfx('build'); R.shake = 2.5; H.celebrate(r, '-' + UI.fmt(costOf(g.t)), '#ff9a8a');
+    animate(r, 'drop'); sfx('drop'); setTimeout(() => sfx('thud'), 190); haptic(12);
+    if (cost) H.celebrate(r, '-' + UI.fmt(cost), '#ff9a8a');
     /* keep placing homes and roads in a row; anything else, we're done */
     if (g.t === 'home' && W.s.coins >= costOf('home')) { const f = findSpot('home', g.i + 2, g.j) || findSpot('home', g.i, g.j + 2); if (f) H.ghostTo(...f); setMode('place', `${BUILD.home.name} · 🪙${UI.fmt(costOf('home'))}`, true); }
     else H.escape();
@@ -100,7 +102,11 @@ const H = {
     if (!R.roadDraft) return;
     const n = buildRoads(R.roadDraft.map(p => [p[0], p[1]]));
     if (n === -1) { sfx('error'); UI.toast('Not enough coins', 'bad'); return; }
-    if (n > 0) { sfx('road'); const p = R.roadDraft[R.roadDraft.length - 1]; floatText(tx(p[0], p[1]), ty(p[0], p[1]), '-' + n * BUILD.road.cost, '#ff9a8a'); }
+    if (n > 0) {
+      sfx('road'); haptic();
+      R.roadDraft.forEach(([i, j], k) => setTimeout(() => dust({ t: 'road', i, j }, 4), k * 18));
+      const p = R.roadDraft[R.roadDraft.length - 1]; floatText(tx(p[0], p[1]), ty(p[0], p[1]), '-' + n * BUILD.road.cost, '#ff9a8a');
+    }
     R.roadDraft = null; setMode('road', 'Drag to draw more roads · ✕ when done', false); UI.refreshHUD();
   },
   roadCancel() { R.roadDraft = null; },
@@ -115,10 +121,15 @@ const H = {
     if (W.s.deco[k]) { if (!unlockedAt(i, j)) { UI.toast('Buy this land first', 'bad'); return; } if (clearDeco(i, j)) { sfx('demolish'); floatText(tx(i, j), ty(i, j) + 8, '-20', '#ff9a8a'); } else { sfx('error'); } UI.refreshHUD(); }
   },
   overlay(v) { R.overlay = v; UI.toast(v === 'happy' ? 'Happiness map: green is happy. Tap the map to close.' : 'Red homes lack power. Tap the map to close.'); },
-  celebrate(b, txt, col) {
+  /* a number floats up from a building; with a reward, its icons fly to the counter */
+  celebrate(b, txt, col, reward) {
     if (!b) return; const B = BUILD[b.t];
-    floatText(tx(b.i, b.j) + (B.w - B.d) * 16, ty(b.i, b.j) + (B.w + B.d) * 4, txt, col || '#ffe066');
+    const wx = tx(b.i, b.j) + (B.w - B.d) * 16, wy = ty(b.i, b.j) + (B.w + B.d) * 4;
+    if (txt) floatText(wx, wy, txt, col || '#ffe066');
+    if (reward) { const [x, y] = toScreen(wx, wy - 20); fly(reward[0], x / R.dpr, y / R.dpr, reward[1], reward[2]); }
   },
+  /* glide the camera to a building or tile */
+  focus(i, j) { panTo(tx(i, j), ty(i, j)); },
 };
 /* a free spot near (i, j) for type t */
 function findSpot(t, i, j) {
@@ -140,19 +151,21 @@ async function boot() {
   try { await loadAll(p => { fill.style.width = Math.round(p * 100) + '%'; }); }
   catch (e) { ld.querySelector('p').textContent = 'Could not load the city. Check your connection and reload.'; console.error(e); return; }
   initRender($('#cv'));
-  const had = load();
+  R.calm = calm();
+  const had = await loadBest();
   if (!had) newCity();
   initAudio(W.s.settings);
   R.dayCycle = W.s.settings.day !== false;
   UI.initUI(H);
   initInput($('#cv'), H);
   W.listeners.add((type, d) => {
-    if (type === 'levelup') setTimeout(() => UI.levelUp(d.level, d.reward), 300);
+    if (type === 'levelup') setTimeout(() => { UI.levelUp(d.level, d.reward); confetti(); flash(); sfx('fanfare'); haptic(30); }, 300);
+    if (type === 'finished' && !booting) { animate(d, 'pop'); sfx('pop'); }
     if (type === 'full') UI.toast('Storage is full!', 'bad');
   });
   const ch = W.s.b.find(b => b.t === 'cityhall');
   centerOn(ch ? ch.i + 2 : MAP / 2, ch ? ch.j + 3 : MAP / 2);
-  R.cam.z = Math.max(R.zMin, Math.min(R.zMax, Math.round(R.dpr)));
+  R.cam.z = R.zHome;
   window.PC = { W, H, R, UI, Agents };
   ld.classList.add('done'); setTimeout(() => ld.remove(), 600);
   if (!had) UI.mayorCreator(W.s.mayor, W.s.name, (look, name) => { W.s.mayor = look; W.s.name = name; save(true); UI.tutorial(); }, true);
@@ -162,6 +175,7 @@ async function boot() {
   const loop = t => {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
     tick();
+    camUpdate(dt);
     Agents.update(dt);
     frame(Date.now(), dt);
     tutT += dt; if (tutT > 1) { tutT = 0; if ($('#modal').hidden) UI.tutorial(); }
@@ -170,6 +184,18 @@ async function boot() {
   requestAnimationFrame(loop);
   addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
   addEventListener('pagehide', () => save(true));
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  setTimeout(() => { booting = false; }, 1500);
+  /* updates: check whenever the app comes back; when a new version takes over, offer a reload */
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+    let shown = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had || shown) return; shown = true;
+      UI.toast('✨ A new version of PocketCity is ready. <button class="btn green sm" onclick="location.reload()">Update</button>', 'stay');
+    });
+  }
 }
 boot();
