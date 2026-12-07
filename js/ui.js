@@ -13,7 +13,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + 'K' : Math.floor(n).toLocaleString('en-US');
 export const dur = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60 ? (s % 60) + 's' : ''}` : `${s}s`; };
-const ic = (e, sz = 20) => `<img class="ic" src="${iconURL(e, 20)}" width="${sz}" height="${sz}" alt="">`;
+export const ic = (e, sz = 20) => `<img class="ic" src="${iconURL(e, 20)}" width="${sz}" height="${sz}" alt="">`;
 const COIN = '🪙', GEM = '💎';
 let H = null;          // the game's controls (main.js)
 let cur = null;        // the open panel: { render, key }
@@ -98,10 +98,11 @@ function redraw(first) {
 }
 export function closeSheet() { if (!$('#sheet').hidden) sfx('close'); $('#sheet').hidden = true; cur = null; R.sel = null; }
 export const sheetOpen = () => !$('#sheet').hidden;
+export { modal as modalHTML, open as openSheet, ACT };
 function modal(html, cls = '') { const m = $('#modal'); m.hidden = false; m.className = 'modal ' + cls; m.innerHTML = `<div class="card">${html}</div>`; }
 export function closeModal() { $('#modal').hidden = true; }
 
-const ACT = {};
+var ACT = {};
 function onSheetClick(e) {
   const t = e.target.closest('[data-a]'); if (!t) { if (e.currentTarget.id === 'modal' && e.target.id === 'modal' && !$('#modal').classList.contains('stay')) closeModal(); return; }
   const a = t.dataset.a, v = t.dataset.v;
@@ -120,9 +121,10 @@ const fail = msg => { toast(msg, 'bad'); sfx('error'); };
 const costTag = (c, e = COIN) => `${ic(e, 14)}${fmt(c)}`;
 
 /* ---------- build menu ---------- */
-let buildCat = 'home';
-export function openBuild(cat) {
+let buildCat = 'home', buildHL = null;
+export function openBuild(cat, hl = null) {
   if (cat) buildCat = cat;
+  buildHL = hl;
   open('build', () => {
     const s = W.s;
     const tabs = CATS.map(c => `<button class="tab ${c.id === buildCat ? 'on' : ''}" data-a="cat" data-v="${c.id}">${ic(c.icon, 20)}<span>${c.name}</span></button>`).join('');
@@ -131,7 +133,7 @@ export function openBuild(cat) {
       const lockedLvl = s.level < b.lvl, n = count(b.id), max = maxOf(b.id), full = n >= max;
       const c = costOf(b.id), key = b.id === 'home' ? 'res1_0' : b.id === 'road' ? 'road10' : buildingKey({ t: b.id, lvl: 1, v: 0, uid: 0, done: 0 }, 0);
       const stat = b.power ? `${ic('⚡', 12)}+${b.power}` : b.water ? `${ic('💧', 12)}+${b.water}` : b.sewer ? `${ic('🚽', 12)}+${b.sewer}` : b.boost ? `${ic('👥', 12)}+${b.boost}%` : b.r ? `${ic('😊', 12)}+${b.happy}` : '';
-      return `<button class="bcard ${lockedLvl || full ? 'off' : ''}" data-a="pick" data-v="${b.id}">
+      return `<button class="bcard ${lockedLvl || full ? 'off' : ''} ${b.id === buildHL ? 'hl' : ''}" data-a="pick" data-v="${b.id}">
         <div class="pic"><img src="${thumb(key, 92)}" alt=""></div>
         <b>${esc(b.name)}</b>
         <div class="meta">${lockedLvl ? `🔒 Level ${b.lvl}` : full ? `${n}/${max} built` : `${costTag(c)}`}</div>
@@ -142,7 +144,7 @@ export function openBuild(cat) {
   }, { cls: 'build' });
 }
 const catHint = c => ({ home: 'zones grow into houses and towers as you upgrade them.', road: 'everything needs a road that leads to the highway.', util: 'homes need power, water and sewage. Keep supply above demand.', industry: 'factories make raw materials. More unlock as you level up.', shop: 'shops turn raw materials into goods.', service: 'homes outside a fire, police or health service’s reach can have fires, break-ins or illness.', edu: 'schools and libraries add an education bonus to the homes in reach.', park: 'parks and beaches raise happiness and add a population bonus nearby.', fun: 'courts, cinemas and the arena add a fun bonus. Mix bonus kinds: each one tops out.', land: 'landmarks give a big bonus over a wide area.', civic: 'the trade depot sells your goods to other cities.' }[c]);
-ACT.cat = v => { buildCat = v; sfx('tap'); };
+ACT.cat = v => { buildCat = v; buildHL = null; sfx('tap'); };
 ACT.pick = v => {
   const B = BUILD[v], s = W.s;
   if (s.level < B.lvl) return fail(`${B.name} unlocks at level ${B.lvl}`);
@@ -335,6 +337,7 @@ ACT.skip = v => { const o = W.s.orders.find(x => x.id == v); if (o) skipOrder(o)
 /* ---------- citizens ---------- */
 export function openCitizen(a) {
   const p = a.p || a; if (!p.look) return;
+  W.s.stats.people = (W.s.stats.people || 0) + 1;
   const D = W.derived;
   const moods = [];
   if (D.issues.power) moods.push('The lights keep flickering. We need more power!');

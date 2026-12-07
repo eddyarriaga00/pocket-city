@@ -9,6 +9,7 @@ import { fly, haptic, confetti, flash, calm } from './fx.js';
 import { Agents } from './agents.js';
 import { initAudio, sfx } from './audio.js';
 import * as UI from './ui.js';
+import * as Goals from './goals.js';
 
 const $ = s => document.querySelector(s);
 const bar = $('#placebar');
@@ -161,6 +162,7 @@ async function boot() {
   initRender($('#cv'));
   R.calm = calm();
   const had = await loadBest();
+  const away = had && W.s.t ? Date.now() - W.s.t : 0;
   if (!had) newCity();
   initAudio(W.s.settings);
   R.dayCycle = W.s.settings.day !== false;
@@ -169,7 +171,7 @@ async function boot() {
   W.listeners.add((type, d) => {
     if (type === 'levelup') setTimeout(() => { UI.levelUp(d.level, d.reward); confetti(); flash(); sfx('fanfare'); haptic(30); }, 300);
     if (type === 'finished' && !booting) { animate(d, 'pop'); sfx('pop'); }
-    if (type === 'incident') { const I = INCIDENTS[d.inc.type]; UI.toast(`${I.icon} ${I.say} Tap it to send help.`, 'bad'); sfx('error'); UI.news && UI.news(I.say); }
+    if (type === 'incident') { const I = INCIDENTS[d.inc.type]; UI.toast(`${I.icon} ${I.say} Tap it to send help.`, 'bad'); sfx('error'); Goals.news(I.say, I.icon, true); }
     if (type === 'dispatch') {
       /* the nearest station of that kind sends its truck; otherwise help comes in from the highway */
       const I = INCIDENTS[d.b.inc.type], kinds = I.svc === 'clinic' ? ['clinic', 'hospital'] : [I.svc];
@@ -183,10 +185,12 @@ async function boot() {
   const ch = W.s.b.find(b => b.t === 'cityhall');
   centerOn(ch ? ch.i + 2 : MAP / 2, ch ? ch.j + 3 : MAP / 2);
   R.cam.z = R.zHome;
-  window.PC = { W, H, R, UI, Agents };
+  window.PC = { W, H, R, UI, Agents, Goals };
   ld.classList.add('done'); setTimeout(() => ld.remove(), 600);
   if (!had) UI.mayorCreator(W.s.mayor, W.s.name, (look, name) => { W.s.mayor = look; W.s.name = name; save(true); UI.tutorial(); }, true);
   else UI.tutorial();
+  Goals.initGoals(H);
+  if (had && W.s.tut >= UI.TUT.length) setTimeout(() => { if ($('#modal').hidden) Goals.welcomeBack(away); }, 900);
   UI.refreshHUD();
   let last = performance.now(), tutT = 0;
   const loop = t => {

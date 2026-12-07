@@ -214,7 +214,7 @@ export function collect(b) {
   for (const x of ready) {
     if (stored() >= W.s.cap) { emit('full'); break; }
     give(x.item); got++; b.q.splice(b.q.indexOf(x), 1);
-    addXP(Math.max(1, Math.round(ITEMS[x.item].value / 40))); W.s.stats.made++;
+    addXP(Math.max(1, Math.round(ITEMS[x.item].value / 40))); W.s.stats.made++; W.s.stats['m_' + x.item] = (W.s.stats['m_' + x.item] || 0) + 1;
     emit('collected', { b, item: x.item });
   }
   if (got) save();
@@ -371,7 +371,7 @@ export function tick() {
 export function collectTax() {
   const s = W.s, c = Math.floor(s.tax);
   if (c < 1) return 0;
-  s.coins += c; s.tax -= c; s.stats.earned += c; addXP(Math.max(1, Math.round(c / 100))); save();
+  s.coins += c; s.tax -= c; s.stats.earned += c; s.stats.taxN = (s.stats.taxN || 0) + 1; addXP(Math.max(1, Math.round(c / 100))); save();
   return c;
 }
 
@@ -461,6 +461,8 @@ export function migrate(s) {
   s.settings = s.settings || {};
   s.stats = s.stats || {};
   s.ach = s.ach || {};
+  if (s.q == null) s.q = 0;
+  s.news = s.news || [];
   return s;
 }
 export function load() {
