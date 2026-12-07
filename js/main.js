@@ -11,6 +11,7 @@ import { initAudio, sfx } from './audio.js';
 import * as UI from './ui.js';
 import * as Goals from './goals.js';
 import * as Sky from './sky.js';
+import { initTutor, tutDone } from './tutor.js';
 
 const $ = s => document.querySelector(s);
 const bar = $('#placebar');
@@ -188,10 +189,10 @@ async function boot() {
   R.cam.z = R.zHome;
   window.PC = { W, H, R, UI, Agents, Goals, Sky };
   ld.classList.add('done'); setTimeout(() => ld.remove(), 600);
-  if (!had) UI.mayorCreator(W.s.mayor, W.s.name, (look, name) => { W.s.mayor = look; W.s.name = name; save(true); UI.tutorial(); }, true);
-  else UI.tutorial();
+  if (!had) UI.mayorCreator(W.s.mayor, W.s.name, (look, name) => { W.s.mayor = look; W.s.name = name; save(true); }, true);
+  initTutor(H);
   Goals.initGoals(H);
-  if (had && W.s.tut >= UI.TUT.length) setTimeout(() => { if ($('#modal').hidden) Goals.welcomeBack(away); }, 900);
+  if (had && tutDone()) setTimeout(() => { if ($('#modal').hidden) Goals.welcomeBack(away); }, 900);
   UI.refreshHUD();
   let last = performance.now(), tutT = 0;
   const loop = t => {
@@ -200,7 +201,6 @@ async function boot() {
     camUpdate(dt);
     Agents.update(dt);
     frame(Date.now(), dt);
-    tutT += dt; if (tutT > 1) { tutT = 0; if ($('#modal').hidden) UI.tutorial(); }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

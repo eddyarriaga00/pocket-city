@@ -1,7 +1,7 @@
 /* PocketCity's service worker: network first, the cache when offline, so you always get the newest build online and
    the last one you loaded still plays without a connection. */
-const CACHE = 'pocketcity-v5';
-const CORE = ['./', 'index.html', 'css/game.css', 'js/main.js', 'js/data.js', 'js/world.js', 'js/render.js', 'js/agents.js', 'js/assets.js', 'js/paint.js', 'js/input.js', 'js/ui.js', 'js/audio.js', 'js/fx.js', 'js/goals.js', 'js/sky.js',
+const CACHE = 'pocketcity-v6';
+const CORE = ['./', 'index.html', 'css/game.css', 'js/main.js', 'js/data.js', 'js/world.js', 'js/render.js', 'js/agents.js', 'js/assets.js', 'js/paint.js', 'js/input.js', 'js/ui.js', 'js/audio.js', 'js/fx.js', 'js/goals.js', 'js/sky.js', 'js/tutor.js',
   'assets/city.png', 'assets/city-glow.png', 'assets/city.json', 'assets/people.png', 'assets/people.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => {}).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

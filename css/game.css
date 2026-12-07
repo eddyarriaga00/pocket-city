@@ -210,7 +210,7 @@ body:not([data-mode="view"]) #dock { opacity: .0; pointer-events: none; }
 #advisor p b { color: #1a1424; }
 #advisor .btn { min-height: 32px; margin-right: 8px; }
 .tskip { font-size: 12px; color: #8a849a; text-decoration: underline; }
-body:not([data-mode="view"]) #advisor { display: none; }
+
 
 /* ---------- toasts ---------- */
 #toasts { position: fixed; top: calc(var(--safe-t) + 128px); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; z-index: 30; pointer-events: none; }
@@ -318,3 +318,28 @@ body.lensing #goal, body[data-mode="place"] #goal, body[data-mode="road"] #goal,
 
 .toast img.ic { vertical-align: -4px; margin: 0 2px; }
 .toast .btn { margin-left: 6px; vertical-align: middle; }
+
+/* ---------- Ava's tutorial ---------- */
+#advisor .at { flex: 1; min-width: 0; }
+#advisor .ah { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#advisor .dots { display: flex; gap: 3px; }
+#advisor .dots i { width: 7px; height: 7px; border-radius: 2px; background: #d9d4e4; }
+#advisor .dots i.d { background: var(--green); } #advisor .dots i.n { background: var(--gold); box-shadow: 0 0 0 1px #b58a00; }
+#advisor .dots.tipb { font: 14px/1 var(--num); color: #fff; background: #2f9e7a; padding: 2px 6px; border-radius: 4px; letter-spacing: 1px; }
+#advisor .ab { display: flex; align-items: center; gap: 8px; }
+#advisor .ab .tskip { margin-left: auto; }
+#advisor .rw { display: inline-flex; align-items: center; gap: 2px; font: 16px/1 var(--num); color: #8a6a00; background: #fff1c2; padding: 3px 7px; border-radius: 5px; }
+#advisor .ck { display: inline-block; margin: 3px 4px 0 0; padding: 2px 7px; border-radius: 5px; background: #eeeaf5; font-size: 13px; font-weight: 600; white-space: nowrap; }
+#advisor .ck.ok { background: #d5f5dc; color: #1c6b34; }
+#advisor .tipline { display: none; }
+#advisor.mini { bottom: calc(var(--safe-b) + 78px); padding: 7px 10px; align-items: center; pointer-events: none; }
+#advisor.mini canvas { width: 32px; height: 32px; border-radius: 6px; }
+#advisor.mini .say, #advisor.mini .ah, #advisor.mini .ab { display: none; }
+#advisor.mini .tipline { display: block; margin: 0; font-weight: 600; }
+body[data-mode="bulldoze"] #advisor { display: none; }
+#hand { position: fixed; left: 0; top: 0; z-index: 15; pointer-events: none; width: 40px; height: 40px; transform-origin: 10px 0; will-change: transform; }
+#hand[hidden] { display: none; }
+#hand img { image-rendering: pixelated; filter: drop-shadow(0 3px 0 rgba(0,0,0,.35)); }
+#hand i { position: absolute; left: -6px; top: -14px; width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--gold); opacity: 0; }
+#hand.tap i { animation: ring .5s ease-out; }
+@keyframes ring { 0% { transform: scale(.3); opacity: .9; } 100% { transform: scale(1.3); opacity: 0; } }

@@ -467,27 +467,3 @@ export function mayorCreator(look, name, done, first = false) {
   ACT.mcdone = () => { const nm = ($('#cityname').value || 'Pocket City').trim().slice(0, 24) || 'Pocket City'; cancelAnimationFrame(raf); closeModal(); sfx('upgrade'); done(L, nm); };
 }
 
-/* ---------- Ava, the city planner: the tutorial ---------- */
-const AVA = { style: 7, skin: '#b07a4f', hair: '#3a2618', shirt: '#2f9e7a', pants: '#3b4250', shoe: '#1f2228', sock: '#f2f2ee', sleeves: 2, legs: 1, beard: false };
-export const TUT = [
-  { say: () => `Welcome to <b>${esc(W.s.name)}</b>, Mayor! I’m Ava, your city planner. Let’s build a town people will love.`, next: true },
-  { say: () => 'Everything needs a road to the highway. Tap <b>Build</b>, pick <b>Roads</b>, and drag a road off the highway.', done: () => W.s.road.filter(r => r === 1).length >= 3 },
-  { say: () => 'Now people need homes. Build a <b>Residential Zone</b> next to your road.', done: () => W.s.b.some(b => b.t === 'home') },
-  { say: () => 'Homes need power, water and sewage. Build a <b>Wind Turbine</b>, a <b>Water Tower</b> and a <b>Sewage Outflow</b> on the road (Build → Utilities).', done: () => ['wind', 'watertower', 'sewpipe'].every(t => W.s.b.some(b => b.t === t)) },
-  { say: () => 'People are moving in! Build a <b>Factory</b> (Build → Industry) and make some <b>Metal</b>.', done: () => W.s.b.some(b => b.t === 'factory' && (b.q.length || (W.s.items.metal || 0) > 4)) },
-  { say: () => 'When a 🔩 bubble shows over the factory, tap it to collect. Then tap a home with a ⬆️ to <b>upgrade</b> it.', done: () => W.s.stats.upgrades > 0 },
-  { say: () => 'Wonderful! Your city pays taxes at <b>City Hall</b>. Tap the 🪙 bubble over it to collect.', done: () => W.s.stats.earned > 300 || W.s.tax < 1 && W.s.stats.upgrades > 1 },
-  { say: () => 'Trucks bring <b>orders</b> (the 🚚 button) that pay well for goods. Level up to unlock shops, parks, services and the <b>Pocket Arena</b>. Have fun, Mayor!', next: true, last: true },
-];
-export function tutorial() {
-  const s = W.s, el = $('#advisor');
-  if (s.tut >= TUT.length || s.settings.names === false) { el.hidden = true; return; }
-  const st = TUT[s.tut];
-  if (st.done && st.done()) { s.tut++; addXP(10); s.coins += 150; sfx('collect'); save(); refreshHUD(); return tutorial(); }
-  const key = s.tut + '|' + s.name;
-  if (el.dataset.k === key && !el.hidden) return;
-  el.dataset.k = key; el.hidden = false;
-  el.innerHTML = `<canvas width="56" height="56"></canvas><div><b>Ava</b><p>${st.say()}</p>${st.next ? `<button class="btn green" data-t="next">${st.last ? 'Let’s go!' : 'Next'}</button>` : ''}<button class="tskip" data-t="skip">Skip tips</button></div>`;
-  el.querySelector('canvas').getContext('2d').drawImage(portrait(AVA), 0, 0);
-  el.onclick = e => { const t = e.target.closest('[data-t]'); if (!t) return; if (t.dataset.t === 'next') { s.tut++; if (TUT[s.tut - 1].last) { s.coins += 500; toast(`${ic(COIN, 14)}+500 to get you started`); } } else { s.tut = TUT.length; } sfx('tap'); save(); el.dataset.k = ''; tutorial(); };
-}

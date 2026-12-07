@@ -6,6 +6,7 @@ import { W, save, addXP, now, collectTax, collect, readyOf, stored, count } from
 import { sfx } from './audio.js';
 import { confetti, haptic } from './fx.js';
 import * as UI from './ui.js';
+import { tutDone } from './tutor.js';
 import { fireworks } from './sky.js';
 
 const $ = s => document.querySelector(s);
@@ -53,7 +54,7 @@ export const QUESTS = [
 ];
 export function quest() {
   const s = W.s; if (!s.q) s.q = 0;
-  if (s.tut < UI.TUT.length || s.q >= QUESTS.length) return null;
+  if (!tutDone() || s.q >= QUESTS.length) return null;
   const q = QUESTS[s.q], [a, b] = q.prog();
   /* a quest whose building can't be built yet waits for its level */
   const t = q.show && q.show.build, lvl = t ? BUILD[t].lvl : 0;
@@ -200,7 +201,7 @@ export function welcomeBack(away) {
 /* ---------- the goal card (left, under the counters) and the Goals sheet ---------- */
 export function goalCard() {
   const el = $('#goal'); if (!el || !W.s) return;
-  if (W.s.tut < UI.TUT.length) { el.hidden = true; return; }
+  if (!tutDone()) { el.hidden = true; return; }
   const c = quest(), d = dailies(), dn = d.filter(t => t.cur >= t.n && !t.got).length, an = achievements().filter(a => a.ready).length, g = gift().ready;
   const badge = (c && c.done ? 1 : 0) + dn + an + (g ? 1 : 0);
   const line = c ? (c.wait ? `${UI.ic('🔒', 14)} Next goal at level ${c.wait}` : `${UI.ic(c.q.icon, 16)}<span>${c.q.text}</span><b>${c.done ? '✓' : `${UI.fmt(c.a)}/${UI.fmt(c.b)}`}</b>`) : `${UI.ic('🏆', 16)}<span>All goals done!</span>`;
