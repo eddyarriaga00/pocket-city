@@ -5,6 +5,7 @@ import { MAP, BUILD, BLOCK, ITEMS, INCIDENTS, SPECS, specBoost } from './data.js
 import { A, spr, setNight, icon } from './assets.js';
 import { W, idx, inMap, grid, roadMask, unlockedAt, readyOf, now, landOffer, canUpgradeHome, isRoad, needsRoad } from './world.js';
 import { Agents } from './agents.js';
+import { initSky, skyBelow, skyAbove, drawProgress } from './sky.js';
 
 export const R = { cv: null, ctx: null, dpr: 1, w: 0, h: 0, cam: { x: 0, y: 380, z: 3 }, zMin: 1, zMax: 6, ox: 0, oy: 0, night: 0, t: 0,
   ghost: null, roadDraft: null, sel: null, hover: null, mode: 'view', particles: [], floaters: [], clouds: [], shake: 0, dayCycle: true };
@@ -13,7 +14,7 @@ export function initRender(cv) {
   R.cv = cv; R.ctx = cv.getContext('2d', { alpha: false });
   resize();
   addEventListener('resize', resize);
-  for (let k = 0; k < 7; k++) R.clouds.push({ x: (Math.random() - 0.5) * MAP * 64, y: Math.random() * MAP * 32, r: 80 + Math.random() * 120, v: 4 + Math.random() * 6 });
+  initSky(R, tx, ty);
 }
 export function resize() {
   R.dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -158,6 +159,8 @@ export function frame(t, dt) {
   const vis = (i, j, up = 0) => { const x = tx(i, j), y = ty(i, j); return x + 32 > wl - 64 && x - 32 < wr + 64 && y + 40 > wt && y - up < wb + 16; };
   /* overlays on the ground: the placement footprint, a road draft, a service's reach */
   drawGroundOverlays(c);
+  const view = { l: wl, t: wt, r: wr, b: wb, i0, i1, j0, j1 };
+  skyBelow(c, dt, view);
 
   /* everything standing, back to front */
   const list = [];
@@ -179,14 +182,8 @@ export function frame(t, dt) {
 
   /* smoke and steam */
   drawParticles(c, dt);
-  /* cloud shadows drift over the town */
-  if (n < 0.8) {
-    c.fillStyle = `rgba(20,30,60,${0.07 * (1 - n)})`;
-    for (const cl of R.clouds) {
-      cl.x += cl.v * dt; if (cl.x > MAP * 40) cl.x = -MAP * 40;
-      c.beginPath(); c.ellipse(Math.round(cl.x), Math.round(cl.y), cl.r, cl.r * 0.45, 0, 0, Math.PI * 2); c.ellipse(Math.round(cl.x + cl.r * 0.6), Math.round(cl.y + 8), cl.r * 0.6, cl.r * 0.3, 0, 0, Math.PI * 2); c.fill();
-    }
-  }
+  /* clouds, birds, the plane, rain and fireworks */
+  skyAbove(c, dt, view);
   /* bubbles over buildings, land for sale, floating text */
   drawBubbles(c, t);
   drawFloaters(c, dt);
@@ -214,6 +211,7 @@ function drawBuilding(b, t) {
     const c = R.ctx; c.save(); c.translate(ox, oy + dy); c.scale(sx, sy); c.translate(-ox, -oy);
     s = drawSpr(key, tx(b.i, b.j), ty(b.i, b.j), 1); c.restore();
   } else s = drawSpr(key, tx(b.i, b.j), ty(b.i, b.j), 1);
+  if (b.done) drawProgress(R.ctx, b, BUILD[b.t], t);
   if (R.sel === b && s) {
     /* a soft white pulse over the footprint */
     const B = BUILD[b.t], c = R.ctx, x = tx(b.i, b.j), y = ty(b.i, b.j), a = 0.25 + 0.15 * Math.sin(t / 180);
@@ -254,6 +252,7 @@ function drawParticles(c, dt) {
     if (p.dust) { p.vx *= Math.exp(-dt * 5); p.vy *= Math.exp(-dt * 5); } else p.vx *= 0.995;
     const k = p.life / p.max, r = Math.round((p.dust ? 3 + k * 4 : 2 + k * 6) * p.s);
     if (p.flame) { const r2 = Math.max(1, Math.round((1 - k) * 4 * p.s)); c.fillStyle = k < 0.3 ? '#fff4a0' : k < 0.6 ? '#ffb030' : '#e8482a'; c.globalAlpha = 1 - k * 0.6; c.fillRect(Math.round(p.x - r2 / 2), Math.round(p.y - r2 / 2), r2, r2); c.globalAlpha = 1; continue; }
+    if (p.spark) { c.fillStyle = Math.floor(p.life * 20) % 2 ? '#fff6c0' : '#ffd24a'; c.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); continue; }
     if (p.dark) { c.fillStyle = `rgba(40,36,40,${(1 - k) * 0.6})`; c.fillRect(Math.round(p.x - r / 2), Math.round(p.y - r / 2), r, r); continue; }
     if (p.dust) { c.fillStyle = `rgba(${Math.round(222 * (1 - n * 0.55))},${Math.round(206 * (1 - n * 0.55))},${Math.round(176 * (1 - n * 0.45))},${(1 - k) * 0.8})`; c.fillRect(Math.round(p.x - r / 2), Math.round(p.y - r / 2), r, r); continue; }
     const g = p.steam ? 240 : 180 - k * 30;

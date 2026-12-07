@@ -6,6 +6,7 @@ import { W, save, addXP, now, collectTax, collect, readyOf, stored, count } from
 import { sfx } from './audio.js';
 import { confetti, haptic } from './fx.js';
 import * as UI from './ui.js';
+import { fireworks } from './sky.js';
 
 const $ = s => document.querySelector(s);
 let H = null;
@@ -83,7 +84,7 @@ function checkMilestone() {
     s.ms++; save();
     const m = MILESTONES[s.ms];
     news(m.head, '🎉', true);
-    confetti(); sfx('fanfare'); haptic(30);
+    confetti(); fireworks(14); sfx('fanfare'); haptic(30);
     UI.modalHTML(`<div class="paper"><div class="mast">THE POCKET POST</div><h2>${m.name.toUpperCase()}!</h2><p>${m.head}</p></div>
       <h3 class="center">Pick a reward</h3><div class="pick"><button class="btn big" data-a="mspick" data-v="a">${rewardHTML(m.a)}</button><button class="btn big" data-a="mspick" data-v="b">${rewardHTML(m.b)}</button></div>`, 'stay');
     UI.ACT.mspick = v => { give(m[v]); save(); UI.closeModal(); sfx('collect'); UI.toast(`${UI.ic('🎁', 16)} ${rewardHTML(m[v])}`); };
