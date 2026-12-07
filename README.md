@@ -38,6 +38,7 @@ Tap citizens to see who they are. Some of them have requests or gifts. The day a
   - three daily tasks, plus a 7-day gift calendar
   - 25 awards that pay gems
 - **The Pocket Post** reports what happens in your city, and a *Welcome back* screen collects everything that built up while you were away.
+- **Things to poke:** pop balloons for prizes, hammer a building site to finish it sooner, shake trees, wave at the banner plane, play free throws at the basketball court, and answer citizens' requests for timed boosts.
 - **A living sky:**
   - pixel clouds and their shadows
   - the odd rain shower

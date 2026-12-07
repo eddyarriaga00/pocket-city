@@ -27,6 +27,7 @@ for (let f = 0; f < 4; f++) add('ferris' + f, () => D.ferris(f));
 add('library', D.library); add('cinema', D.cinema); add('beachhut', D.beachHut); add('lighthouse', D.lighthouse); add('university', D.university);
 for (const k of ['sail', 'ferry']) for (const d of ['+x', '-x', '+y', '-y']) add(`boat_${k}${d}`, () => D.boat(k === 'sail' ? 'sail' : 'ferry', d));
 add('plane', D.plane);
+add('playground', D.playground); add('pool', D.pool); add('clocktower', D.clockTower); add('foodstand', D.foodStand);
 add('cityhall', D.cityHall); add('storage', D.storage); add('market', D.market);
 for (let n = 1; n <= 3; n++) add('build' + n, () => D.construction(n));
 for (let k = 0; k < 4; k++) add('tree' + k, () => D.treeTile(0, k * 7 + 1));

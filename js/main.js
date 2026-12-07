@@ -12,6 +12,7 @@ import * as UI from './ui.js';
 import * as Goals from './goals.js';
 import * as Sky from './sky.js';
 import { initTutor, tutDone } from './tutor.js';
+import * as Play from './play.js';
 
 const $ = s => document.querySelector(s);
 const bar = $('#placebar');
@@ -46,6 +47,7 @@ const H = {
       if (readyOf(b).length) { const it = readyOf(b)[0].item, n = collect(b); if (n) { sfx('collect'); haptic(); animate(b, 'pop'); H.celebrate(b, '+' + n, null, [ITEMS[it].icon, 'item', n]); } else { UI.toast('Storage is full! Upgrade it or sell something.', 'bad'); sfx('error'); } return; }
       UI.openBuilding(b); return;
     }
+    if (Play.tapWorld(wx, wy, i, j)) return;
     const a = Agents.hit(wx, wy);
     if (a) { sfx('tap'); UI.openCitizen(a); return; }
     if (inMap(i, j)) {
@@ -187,10 +189,11 @@ async function boot() {
   const ch = W.s.b.find(b => b.t === 'cityhall');
   centerOn(ch ? ch.i + 2 : MAP / 2, ch ? ch.j + 3 : MAP / 2);
   R.cam.z = R.zHome;
-  window.PC = { W, H, R, UI, Agents, Goals, Sky };
+  window.PC = { W, H, R, UI, Agents, Goals, Sky, Play };
   ld.classList.add('done'); setTimeout(() => ld.remove(), 600);
   if (!had) UI.mayorCreator(W.s.mayor, W.s.name, (look, name) => { W.s.mayor = look; W.s.name = name; save(true); }, true);
   initTutor(H);
+  Play.initPlay(H);
   Goals.initGoals(H);
   if (had && tutDone()) setTimeout(() => { if ($('#modal').hidden) Goals.welcomeBack(away); }, 900);
   UI.refreshHUD();

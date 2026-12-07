@@ -324,6 +324,8 @@ export function refresh() {
   const live = s.b.filter(b => !b.done && b.road);
   for (const b of live) { const B = BUILD[b.t]; if (B.power) D.power[0] += B.power; if (B.water) D.water[0] += B.water; if (B.sewer) D.sewer[0] += B.sewer; }
   const homes = s.b.filter(b => b.t === 'home').sort((a, b) => a.uid - b.uid);
+  /* timed boosts from events */
+  let buffHappy = 0, buffTax = 1; for (const f of s.buffs || []) if (f.until > t) { if (f.k === 'happy') buffHappy += f.v; else if (f.k === 'tax') buffTax *= f.v; }
   const left = { power: D.power[0], water: D.water[0], sewer: D.sewer[0] };
   const providers = live.filter(b => BUILD[b.t].r);
   const smoggers = s.b.filter(b => BUILD[b.t].smog && !b.done);
@@ -345,7 +347,7 @@ export function refresh() {
     for (const k in sums) { h.spec[k] = specBoost(k, sums[k]); boost += h.spec[k]; }
     h.specSum = sums;
     if (h.inc) { happy -= 15; h.miss.push('inc'); }
-    happy = Math.min(happy, 100);
+    happy = Math.min(happy + buffHappy, 100);
     let smog = 0; for (const f of smoggers) if (Math.hypot(f.cx - h.cx, f.cy - h.cy) <= BUILD[f.t].smog + 1) smog = 1;
     if (smog) { happy -= 25; h.miss.push('smog'); }
     h.svc = svc; h.boost = boost; h.happy = Math.max(0, Math.min(100, happy));
@@ -356,7 +358,7 @@ export function refresh() {
   }
   D.happy = D.pop ? Math.round(D.happy / D.pop) : 50;
   /* coins a minute: grows a little slower than the population, and happier towns pay more */
-  D.taxRate = 0.5 * Math.pow(D.pop, 0.9) * (0.6 + 0.8 * D.happy / 100);
+  D.taxRate = 0.5 * Math.pow(D.pop, 0.9) * (0.6 + 0.8 * D.happy / 100) * buffTax;
   D.taxCap = Math.max(300, Math.round(D.taxRate * 240));
   W.derived = D;
   return D;

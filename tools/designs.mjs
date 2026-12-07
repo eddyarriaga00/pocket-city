@@ -710,3 +710,54 @@ export function ruin() {
   S.push(box(20, 20, 11, 40, 40, 12, plain('#3a7ad0')));
   return { w: 2, d: 2, solids: S };
 }
+
+/* ---------- more to build ---------- */
+export function playground() {
+  const S = [yard(1, 1, { seed: 44, c: '#72c45c' })];
+  /* a sandbox, a slide, swings and a little roundabout */
+  S.push(box(3, 18, -1, 14, 29, 0.6, (p, n) => ({ c: n[2] > 0.5 ? hex('#ecd9a0') : hex('#c89a5a') })));
+  S.push(ell(8, 23, 0.6, 2, 2, 1.2, plain('#e0403a')));
+  for (const [x, y] of [[18, 4], [26, 4], [18, 8], [26, 8]]) S.push(box(x, y, 0, x + 1, y + 1, 11, plain('#3a8ae0')));
+  S.push(box(17.5, 3.5, 11, 27.5, 9.5, 12, plain('#f2c84a')), wedge(18.5, 9.5, 26.5, 22, 0.5, 11, '-y', plain('#e0403a'), { thick: 1.2 }));
+  S.push(box(3, 4, 0, 4, 5, 12, plain('#8a8a90')), box(13, 4, 0, 14, 5, 12, plain('#8a8a90')), box(3, 4, 12, 14, 5, 13, plain('#8a8a90')));
+  for (const x of [6, 10]) S.push(box(x, 4.3, 4, x + 0.4, 4.7, 12, plain('#55555c')), box(x - 1, 3.6, 3.4, x + 1.4, 5.4, 4.2, plain('#f2c84a')));
+  S.push(cyl(24, 26, 4, 0.5, 1.6, (p, n) => ({ c: mod(Math.atan2(p[1] - 26, p[0] - 24) * 3 / Math.PI, 2) < 1 ? hex('#4dd4ac') : hex('#ffffff') })), cyl(24, 26, 0.6, 1.6, 5, plain('#e0403a')));
+  S.push(...tree(5, 12, 0.5, 0, 4));
+  return { w: 1, d: 1, solids: S };
+}
+export function pool() {
+  const S = [pave(0, 0, 64, 64, '#e8e0cc', 0.3, { grid: 8 })];
+  /* the pool with lane ropes, a diving board, loungers, a changing hut */
+  S.push(box(8, 20, -1, 56, 56, 1.4, plain('#f4f4f0')));
+  S.push(box(10, 22, -1, 54, 54, 1.5, (p, n) => { if (n[2] < 0.5) return { c: hex('#f4f4f0') }; const lane = mod(p[0] - 10, 11) < 0.7; const w = mod(p[0] * 0.7 + p[1] * 1.3 + Math.sin(p[1] * 0.6) * 2, 6) < 0.9; return { c: lane ? hex(mod(p[1], 4) < 2 ? '#e0403a' : '#ffffff') : w ? hex('#bfeeff') : hex('#3fb4ec'), flat: true }; }));
+  S.push(box(30, 14, 1.4, 34, 26, 2.2, plain('#f4f4f0')), box(30.5, 14, 0, 33.5, 17, 1.4, plain('#8a8a90')));
+  S.push(box(6, 4, 0, 26, 14, 10, wall({ base: '#4dd4ac', windows: { pu: 10, pv: 8, w: 6, h: 4, ou: 2, ov: 3, frame: '#ffffff', glass: '#9cd8f0' } })), box(5, 3, 10, 27, 15, 11.5, plain('#f4f4f0')));
+  for (const y of [26, 36, 46]) S.push(box(57.5, y, 0.4, 62, y + 5, 1.6, plain(y === 36 ? '#f2c84a' : '#f07a9a')));
+  S.push(cyl(44, 9, 0.5, 0, 10, plain('#e8e0d0')), cone(44, 9, 8, 9, 13, (p, n) => ({ c: mod(Math.atan2(p[1] - 9, p[0] - 44) * 4 / Math.PI, 2) < 1 ? hex('#e0403a') : hex('#ffffff') })));
+  S.push(ell(20, 40, 1, 2, 2, 1, plain('#f2c84a')), ell(42, 30, 1, 2, 2, 1, plain('#ff8ab0')));
+  S.push(...lampPost(4, 60, 13));
+  return { w: 2, d: 2, solids: S };
+}
+export function clockTower() {
+  const S = [pave(0, 0, 32, 32, '#d8d0c0', 0.3, { grid: 8 })];
+  const brick = wall({ base: '#b8603c', panels: 2, bands: [{ v0: 0, v1: 3, c: '#7a3a24' }], doors: [{ face: 'left', u0: 4, u1: 10, h: 9, glass: '#3a2618', frame: '#f4e8c8' }] });
+  S.push(box(9, 9, 0, 23, 23, 44, brick), box(8, 8, 44, 24, 24, 46, plain('#f4e8c8')));
+  /* the clock faces */
+  const face = (p, n) => { const u = Math.abs(n[0]) > 0.5 ? p[1] - 16 : p[0] - 16, v = p[2] - 53; const r = Math.hypot(u, v); if (n[2] > 0.5) return { c: hex('#7a3a24') }; return r < 4.6 ? ((Math.abs(u) < 0.5 && v > 0 && v < 3.6) || (Math.abs(v) < 0.5 && u > 0 && u < 2.8) ? { c: hex('#1a1a22') } : { c: hex('#fff8e0'), e: [255, 240, 190] }) : r < 5.6 ? { c: hex('#f2c84a') } : { c: hex('#b8603c') }; };
+  S.push(box(9.5, 9.5, 46, 22.5, 22.5, 60, face));
+  S.push(wedge(8, 8, 24, 16, 60, 70, 'y', plain('#3a5a8a'), { thick: 1.4 }), wedge(8, 16, 24, 24, 60, 70, '-y', plain('#34507c'), { thick: 1.4 }));
+  S.push(cyl(16, 16, 0.5, 69, 76, plain('#f2c84a')));
+  S.push(...bench(22, 26, 'x'), ...lampPost(4, 27, 12), ell(5, 5, 1, 3, 3, 1.6, leaves('#4fa648', { flowers: 0.35, flowerColor: '#ff8ab0' })));
+  return { w: 1, d: 1, solids: S };
+}
+export function foodStand() {
+  const S = [pave(0, 0, 32, 32, '#d8d0c0', 0.3, { grid: 8 })];
+  /* a taco stand with a striped awning, a menu board and two tables */
+  S.push(box(5, 5, 0, 21, 15, 9, wall({ base: '#f2c84a', bands: [{ v0: 0, v1: 2, c: '#c0303a' }] })));
+  S.push(box(5, 14.5, 5, 21, 15.5, 8.4, (p, n) => ({ c: hex('#3a2a20') })));
+  S.push(box(3, 3, 9, 23, 19, 10.2, (p, n) => ({ c: mod(p[0], 5) < 2.5 ? hex('#e0403a') : hex('#ffffff') })), wedge(3, 19, 23, 24, 6.5, 10.2, '-y', (p, n) => ({ c: mod(p[0], 5) < 2.5 ? hex('#e0403a') : hex('#ffffff') }), { thick: 0.8 }));
+  S.push(box(23.5, 8, 0, 24.3, 14, 9, (p, n) => ({ c: p[2] > 3 ? hex('#2a2a32') : hex('#8a8a90') })));
+  for (const [x, y] of [[8, 26], [22, 27]]) S.push(cyl(x, y, 0.5, 0, 3.4, plain('#8a8a90')), cyl(x, y, 3, 3.4, 4, plain('#ffffff')), box(x - 5, y - 0.8, 0, x - 3.6, y + 0.8, 2.2, plain('#e0403a')), box(x + 3.6, y - 0.8, 0, x + 5, y + 0.8, 2.2, plain('#3a8ae0')));
+  S.push(cyl(27, 5, 2, 0, 4.5, plain('#3f9a48')));
+  return { w: 1, d: 1, solids: S };
+}

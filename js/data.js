@@ -96,14 +96,18 @@ export const BUILD = {
   hospital: { name: 'Hospital', cat: 'service', w: 3, d: 3, cost: 15000, grow: 1.3, lvl: 12, r: 14, happy: 14, desc: 'Top care for a wide area.' },
 
   park: { name: 'Small Park', cat: 'park', w: 1, d: 1, cost: 500, grow: 1.08, lvl: 2, r: 3, happy: 6, spec: 'parks', boost: 5, desc: 'Trees, a bench, a lamp.' },
+  playground: { name: 'Playground', cat: 'park', w: 1, d: 1, cost: 1200, grow: 1.1, lvl: 3, r: 4, happy: 7, spec: 'parks', boost: 6, desc: 'Swings, a slide and a sandbox.' },
   plaza: { name: 'Fountain Plaza', cat: 'park', w: 2, d: 2, cost: 2500, grow: 1.12, lvl: 5, r: 5, happy: 8, spec: 'parks', boost: 9, desc: 'A fountain to meet at.' },
   pond: { name: 'Duck Pond', cat: 'park', w: 2, d: 2, cost: 4500, grow: 1.12, lvl: 8, r: 6, happy: 10, spec: 'parks', boost: 12, desc: 'Ducks, cattails and quiet.' },
   beachhut: { name: 'Beach Hut', cat: 'park', w: 1, d: 1, cost: 1800, grow: 1.1, lvl: 5, on: 'sand', r: 5, happy: 8, spec: 'beach', boost: 10, desc: 'A lifeguard tower and umbrellas. Must stand on sand.' },
   court: { name: 'Basketball Court', cat: 'fun', w: 2, d: 2, cost: 3200, grow: 1.12, lvl: 6, r: 6, happy: 10, spec: 'fun', boost: 10, desc: 'Pickup games every day. Citizens come to play.' },
+  foodstand: { name: 'Taco Stand', cat: 'fun', w: 1, d: 1, cost: 1500, grow: 1.15, lvl: 4, r: 4, happy: 6, spec: 'fun', boost: 6, desc: 'Lunch with a line around the block.' },
+  pool: { name: 'Swimming Pool', cat: 'fun', w: 2, d: 2, cost: 7000, grow: 1.2, lvl: 8, r: 7, happy: 10, spec: 'fun', boost: 13, desc: 'Lanes, loungers and a diving board.' },
   cinema: { name: 'Cinema', cat: 'fun', w: 2, d: 2, cost: 9000, grow: 1.2, lvl: 9, r: 8, happy: 10, spec: 'fun', boost: 14, desc: 'A marquee of lights and tonight’s double feature.' },
   ferris: { name: 'Ferris Wheel', cat: 'fun', w: 2, d: 2, cost: 25000, lvl: 12, max: 1, r: 10, happy: 14, spec: 'fun', boost: 22, desc: 'Lights up the night skyline.' },
   arena: { name: 'Pocket Arena', cat: 'fun', w: 3, d: 3, cost: 40000, lvl: 10, max: 1, r: 12, happy: 16, spec: 'fun', boost: 30, desc: 'Home of the city’s pro basketball team. A huge boost for the area.' },
   statue: { name: 'Mayor Statue', cat: 'land', w: 1, d: 1, cost: 6000, grow: 1.3, lvl: 7, r: 5, happy: 8, spec: 'land', boost: 10, desc: 'You, in bronze, holding a ball.' },
+  clocktower: { name: 'Clock Tower', cat: 'land', w: 1, d: 1, cost: 9000, lvl: 9, max: 1, r: 8, happy: 10, spec: 'land', boost: 14, desc: 'Everyone sets their watch by it.' },
   lighthouse: { name: 'Lighthouse', cat: 'land', w: 1, d: 1, cost: 12000, lvl: 11, max: 1, on: 'sand', r: 9, happy: 10, spec: 'land', boost: 18, desc: 'Red and white, lit all night. Must stand on sand.' },
 
   factory: { name: 'Factory', cat: 'industry', w: 2, d: 2, cost: 1000, grow: 2.2, lvl: 1, maxBy: [[1, 1], [3, 2], [6, 3], [10, 4], [15, 5]], smog: 3, desc: 'Makes raw materials, several at once.' },

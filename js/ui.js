@@ -269,7 +269,8 @@ function infoPanel(b) {
   if (B.smog) li.push(`${ic('😷', 16)} Pollutes homes within ${B.smog + 1} tiles`);
   let homes = 0; if (B.r) for (const h of W.s.b) if (h.t === 'home' && Math.hypot(h.cx - b.cx, h.cy - b.cy) <= B.r) homes++;
   if (B.r) li.push(`${ic('🏠', 16)} <b>${homes}</b> homes in reach`);
-  return `<div class="list">${li.map(x => `<div class="li">${x}</div>`).join('')}</div>`;
+  const play = (b.t === 'court' || b.t === 'arena') && !b.done ? `<button class="btn green big wide" data-a="hoops">${ic('🏀', 16)} Shoot some hoops</button>` : '';
+  return `<div class="list">${li.map(x => `<div class="li">${x}</div>`).join('')}</div>${play}`;
 }
 
 /* ---------- storage ---------- */

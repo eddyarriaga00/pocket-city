@@ -123,6 +123,7 @@ function drawPlane(c, dt) {
   plane.i += dt * 2.4;
   const x = tx(plane.i, plane.j), y = ty(plane.i, plane.j) - 70 + Math.sin(t / 700) * 2;
   c.fillStyle = 'rgba(15,20,40,0.14)'; c.beginPath(); c.ellipse(Math.round(x + 40), Math.round(y + 118), 14, 5, 0, 0, Math.PI * 2); c.fill();
+  plane.x = x + 20; plane.y = y + 10;
   spr('plane', x, y);
   if (plane.i > MAP + 14) { plane = null; planeT = t + rnd(80, 160) * 1000; }
 }
@@ -227,3 +228,5 @@ export function drawProgress(c, b, B, t) {
 /* ---------- the passes render.js calls ---------- */
 export function skyBelow(c, dt, v) { updateWeather(dt); drawBoats(c, dt, v); drawLamps(c, v); }
 export function skyAbove(c, dt, v) { drawClouds(c, dt, false); drawBirds(c, dt); drawPlane(c, dt); drawClouds(c, dt, true); drawRain(c, dt, v); drawFireworks(c, dt); }
+
+export const planeAt = () => plane && plane.x != null ? plane : null;

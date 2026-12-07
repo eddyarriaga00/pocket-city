@@ -184,6 +184,7 @@ export function frame(t, dt) {
   drawParticles(c, dt);
   /* clouds, birds, the plane, rain and fireworks */
   skyAbove(c, dt, view);
+  if (R.extra) for (const f of R.extra) f(c, dt);
   /* bubbles over buildings, land for sale, floating text */
   drawBubbles(c, t);
   drawFloaters(c, dt);
