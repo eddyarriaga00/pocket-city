@@ -1,0 +1,194 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>PocketCity: bake people</title>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+</head><body style="margin:0;background:#888">
+<script type="module">
+/* PocketCity's townsfolk are PocketBasketball's player: models/body.glb (built in Blender by pocket-basketball's
+   tools/body.py) on the Quaternius skeleton and clips in models/player.glb. This page poses that model frame by
+   frame and renders it, small, as a REGION MAP rather than as colors: every pixel says which part of the body it is
+   (skin, shirt, shorts, shoe, hair, ...) and how lit it is. The game paints each citizen from that at load, so one
+   sheet makes thousands of different people (skin tone, hair color, shirt, sleeves, pants, shoes).
+   tools/bake-people.mjs drives this page in headless Chromium and writes assets/people.png and assets/people.json. */
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+/* regions the game paints: 0 skin, 1 shirt, 2 shorts, 3 shoe, 4 sock, 5 hair, 6 eye white, 7 face dark,
+   8 upper arm (skin or sleeve), 9 forearm (skin or long sleeve), 10 thigh (skin or pants), 11 shin (skin or pants), 12 beard */
+const SS = 6;                              // supersampling: each sprite pixel is the vote of SS x SS rendered ones
+const FW = 28, FH = 34, FOOT = 31;         // frame size and where the feet stand, in sprite pixels
+const CHAR_PX = 21;                        // the player's standing height on screen, in sprite pixels
+const PW = 56, PH = 56;                    // portrait size
+
+const load = u => new GLTFLoader().loadAsync(u);
+const bk = n => n.replace(/[.\[\]:/]/g, '');
+
+window.bake = async (opts) => {
+  const [g, gb] = await Promise.all([load('/models/player.glb'), load('/models/body.glb')]);
+  gb.scene.updateMatrixWorld(true);
+  let src = null; gb.scene.traverse(o => { if (o.isSkinnedMesh && !src) src = o; });
+  const bones = {}; src.skeleton.bones.forEach(b => bones[bk(b.name)] = b);
+  const restP = {}, restQ = {}; src.skeleton.bones.forEach(b => { restP[b.name] = b.position.clone(); restQ[b.name] = b.quaternion.clone(); });
+
+  /* the mannequin's hips ride lower (shorter legs): its hip track is moved up to the pocket player's, the bob scaled */
+  const gm = []; g.scene.traverse(o => { if (o.isSkinnedMesh) gm.push(o); });
+  g.scene.updateMatrixWorld(true);
+  const mHip = gm[0].skeleton.bones.find(b => bk(b.name) === 'DEF-hips');
+  const pHip = bones['DEF-hips'];
+  const mThigh = gm[0].skeleton.bones.find(b => bk(b.name) === 'DEF-thighL').getWorldPosition(new T.Vector3()).y;
+  const pThigh = bones['DEF-thighL'].getWorldPosition(new T.Vector3()).y;
+  const legK = pThigh / mThigh;
+  const clips = {};
+  for (const c of g.animations) {
+    const cc = c.clone();
+    cc.tracks = cc.tracks.filter(tr => { const node = tr.name.split('.')[0]; return bones[node] && (tr.name.endsWith('.quaternion') || node === 'DEF-hips'); });
+    for (const tr of cc.tracks) if (/DEF-hips\.position$/.test(tr.name)) {
+      const v = tr.values, r0 = [v[0], v[1], v[2]];
+      for (let i = 0; i < v.length; i += 3) { v[i] = pHip.position.x + (v[i] - r0[0]); v[i + 1] = pHip.position.y + (v[i + 1] - r0[1]) * legK; v[i + 2] = pHip.position.z + (v[i + 2] - r0[2]) * 0.0; }
+    }
+    clips[c.name] = cc;
+  }
+
+  /* split the mesh into layers by its vertex colors (red = layer / 8; green, blue = which hairstyle, face, ...) */
+  const geo = src.geometry, col = geo.attributes.color, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, n = geo.attributes.position.count;
+  const layer = new Uint8Array(n), reg = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const L = Math.round(col.getX(i) * 8); layer[i] = L;
+    let best = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+    const bn = src.skeleton.bones[best].name;
+    let r = L;
+    if (L === 0) {
+      if (/upper_arm|shoulder/.test(bn)) r = 8; else if (/forearm/.test(bn)) r = 9;
+      else if (/thigh/.test(bn)) r = 10; else if (/shin/.test(bn)) r = 11;
+    }
+    reg[i] = r;
+  }
+  geo.setAttribute('reg', new T.BufferAttribute(reg, 1));
+  const ix = geo.index.array, tv = [];
+  for (let t = 0; t < ix.length; t += 3) { const i = ix[t]; tv.push(layer[i] >= 5 ? Math.round(col.getY(i) * 32) + 32 * Math.round(col.getZ(i) * 8) : -1); }
+  const BEARD = 11;
+  const indexFor = (hair, face) => {
+    const keep = [];
+    for (let t = 0, k = 0; t < ix.length; t += 3, k++) {
+      const L = layer[ix[t]], v = tv[k];
+      if (L >= 5) {
+        const ok = (L === 5 && (v === hair || v === BEARD)) || (L === 7 && (v === face || v === face + 10)) || (L === 6 && v === face);
+        if (!ok) continue;
+      }
+      keep.push(ix[t], ix[t + 1], ix[t + 2]);
+    }
+    return keep;
+  };
+  /* beard triangles get their own region so the game can paint them skin (no beard) or hair */
+  const beardTri = new Set();
+  for (let t = 0, k = 0; t < ix.length; t += 3, k++) if (layer[ix[t]] === 5 && tv[k] === BEARD) beardTri.add(ix[t]), beardTri.add(ix[t + 1]), beardTri.add(ix[t + 2]);
+  for (const i of beardTri) reg[i] = 12;
+
+  /* the material: writes region and light instead of a color */
+  const mat = new T.MeshNormalMaterial();
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute float reg;\nflat varying float vReg;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvReg = reg;');
+    sh.fragmentShader = 'flat varying float vReg;\n' + sh.fragmentShader.replace(/gl_FragColor = vec4\( packNormalToRGB\( normal \), opacity \);/,
+      'vec3 L = normalize(vec3(-0.55, 0.75, 0.55));\nfloat d = dot(normalize(normal), L);\nfloat s = clamp(0.5 + 0.5 * d, 0.0, 1.0);\ngl_FragColor = vec4((vReg + 0.5) / 16.0, s, 0.0, 1.0);');
+  };
+  src.material = mat;
+  src.frustumCulled = false;
+
+  const scene = new T.Scene();
+  const holder = new T.Group(); holder.add(gb.scene); scene.add(holder);
+  const mixer = new T.AnimationMixer(gb.scene);
+
+  const box = new T.Box3().setFromObject(src, true);
+  const H = box.max.y - box.min.y;
+  const renderer = new T.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = T.LinearSRGBColorSpace;
+  document.body.appendChild(renderer.domElement);
+
+  /* the city's camera: 2:1 isometric (yaw 45 degrees, pitch 30) */
+  const isoCam = (w, h, px, footY) => {
+    const k = CHAR_PX / (H * Math.cos(Math.PI / 6));            // sprite pixels per metre, so the player is CHAR_PX tall
+    const halfW = w / 2 / k, top = footY / k, bottom = (h - footY) / k;
+    const cam = new T.OrthographicCamera(-halfW, halfW, top, -bottom, -50, 50);
+    const p = Math.PI / 6, y = Math.PI / 4;
+    cam.position.set(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)).multiplyScalar(10);
+    cam.lookAt(0, 0, 0);
+    /* lookAt aims at the feet; shift the frustum so the feet sit at footY */
+    return cam;
+  };
+
+  const readRegion = (w, h) => {
+    const gl = renderer.getContext(), buf = new Uint8Array(w * SS * h * SS * 4);
+    gl.readPixels(0, 0, w * SS, h * SS, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    const out = new Uint8ClampedArray(w * h * 4), W = w * SS;
+    const PRI = [1, 1, 1, 1, 1.4, 1.6, 3, 3.2, 1, 1, 1, 1, 1.5];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const votes = new Float32Array(16), shade = new Float32Array(16), cnt = new Float32Array(16); let cov = 0;
+      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+        const X = x * SS + sx, Y = (h * SS - 1) - (y * SS + sy), o = (Y * W + X) * 4;
+        if (buf[o + 3] < 128) continue;
+        const r = Math.floor(buf[o] / 16); cov++; votes[r] += PRI[r] || 1; shade[r] += buf[o + 1]; cnt[r]++;
+      }
+      const q = (y * w + x) * 4;
+      if (cov < SS * SS * 0.42) continue;
+      let best = 0; for (let r = 1; r < 16; r++) if (votes[r] > votes[best]) best = r;
+      out[q] = best * 16 + 8; out[q + 1] = Math.round(shade[best] / cnt[best]); out[q + 2] = 0; out[q + 3] = 255;
+    }
+    return out;
+  };
+
+  const pose = (clipName, t) => {
+    mixer.stopAllAction();
+    src.skeleton.bones.forEach(b => { b.position.copy(restP[b.name]); b.quaternion.copy(restQ[b.name]); });
+    if (clipName) { const a = mixer.clipAction(clips[clipName]); a.reset().play(); mixer.setTime(t * clips[clipName].duration); }
+    gb.scene.updateMatrixWorld(true);
+  };
+
+  const sheetRows = [];
+  const ANIMS = opts.anims;   // [{name, clip, frames, dirs}]
+  const frameList = [];
+  for (const A of ANIMS) for (const d of A.dirs) for (let f = 0; f < A.frames; f++) frameList.push({ anim: A.name, clip: A.clip, dir: d, t: f / A.frames });
+
+  renderer.setSize(FW * SS, FH * SS, false);
+  const cam = isoCam(FW * SS, FH * SS, 0, FOOT * SS);
+  {
+    const k = CHAR_PX * SS / (H * Math.cos(Math.PI / 6));
+    cam.left = -FW * SS / 2 / k; cam.right = FW * SS / 2 / k;
+    /* the camera looks at the origin (the feet); in view space the feet are at 0, so top/bottom are measured from there */
+    cam.top = FOOT * SS / k * 1; cam.bottom = -(FH - FOOT) * SS / k; cam.updateProjectionMatrix();
+  }
+  for (const look of opts.looks) {
+    geo.setIndex(indexFor(look.hair, look.face));
+    const row = [];
+    for (const fr of frameList) {
+      holder.rotation.y = fr.dir === 'se' ? Math.PI / 2 : Math.PI;
+      pose(fr.clip, fr.t);
+      renderer.render(scene, cam);
+      row.push(Array.from(readRegion(FW, FH)));
+    }
+    sheetRows.push(row);
+  }
+
+  /* portraits: head and shoulders, nearly front on, a little from above */
+  const portraits = [];
+  renderer.setSize(PW * SS, PH * SS, false);
+  {
+    pose('Idle_Loop', 0.15);
+    holder.rotation.y = 0.35;
+    gb.scene.updateMatrixWorld(true);
+    const hp = bones['DEF-head'].getWorldPosition(new T.Vector3());
+    const pc = new T.OrthographicCamera(-0.28, 0.28, 0.28, -0.28, -50, 50);
+    const k = 0.95;
+    pc.left = -k / 2; pc.right = k / 2; pc.top = k / 2; pc.bottom = -k / 2;
+    pc.position.set(0, hp.y + 0.12 + 1.2, 10); pc.lookAt(0, hp.y + 0.12, 0); pc.updateProjectionMatrix();
+    pc.position.set(0, hp.y - 0.02 + Math.tan(0.16) * 10, 10); pc.lookAt(0, hp.y - 0.02, 0);
+    for (const look of opts.looks) {
+      geo.setIndex(indexFor(look.hair, look.portraitFace || look.face));
+      renderer.render(scene, pc);
+      portraits.push(Array.from(readRegion(PW, PH)));
+    }
+  }
+  return { FW, FH, FOOT, PW, PH, frames: frameList.map(f => ({ anim: f.anim, dir: f.dir })), rows: sheetRows, portraits, H };
+};
+window.ready = true;
+</script></body></html>

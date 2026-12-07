@@ -1,0 +1,175 @@
+/* PocketCity: start up, the loop, and what a tap means in each mode (looking around, placing a building, drawing
+   roads, bulldozing). */
+import { BUILD, MAP } from './data.js';
+import { loadAll } from './assets.js';
+import { W, newCity, load, save, tick, refresh, build, canPlace, moveBuilding, buildRoads, canRoad, removeRoad, clearDeco, demolish, collect, collectTax, readyOf, grid, idx, inMap, byUid, costOf, emit, canUpgradeHome, isRoad, unlockedAt } from './world.js';
+import { R, initRender, frame, centerOn, screenToTile, toWorld, tx, ty, floatText, bubbles, clampCam } from './render.js';
+import { initInput, zoomAt } from './input.js';
+import { Agents } from './agents.js';
+import { initAudio, sfx } from './audio.js';
+import * as UI from './ui.js';
+
+const $ = s => document.querySelector(s);
+const bar = $('#placebar');
+
+function setMode(m, text = '', withOk = false) {
+  R.mode = m;
+  bar.hidden = m === 'view';
+  document.body.dataset.mode = m;
+  if (m !== 'view') bar.innerHTML = `<span>${text}</span>${withOk ? '<button class="btn green" data-p="ok">✓</button>' : ''}<button class="btn ghost" data-p="cancel">✕</button>`;
+}
+bar.addEventListener('click', e => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  if (b.dataset.p === 'cancel') H.escape();
+  else if (b.dataset.p === 'ok') { if (R.mode === 'place') H.confirmPlace(); else if (R.mode === 'road') H.confirmRoad(); }
+});
+
+let roadAnchor = null;
+const H = {
+  tap(sx, sy) {
+    const [wx, wy] = toWorld(sx, sy);
+    const [i, j] = screenToTile(sx, sy);
+    if (R.mode === 'place') { const g = R.ghost; H.ghostTo(i - Math.floor(g.w / 2), j - Math.floor(g.d / 2)); return; }
+    if (R.mode === 'bulldoze') return H.doze(i, j);
+    if (R.mode === 'road') return;
+    if (R.overlay) { R.overlay = null; }
+    /* a bubble first */
+    for (const bb of bubbles) {
+      if (Math.abs(wx - bb.x) > 11 || Math.abs(wy - bb.y) > 12) continue;
+      if (bb.land) { UI.openLand(bb.land); return; }
+      const b = bb.b; if (!b) continue;
+      if (b.t === 'cityhall') { const c = collectTax(); if (c) { sfx('coin'); H.celebrate(b, '+' + UI.fmt(c)); } return; }
+      if (readyOf(b).length) { const n = collect(b); if (n) { sfx('collect'); H.celebrate(b, '+' + n); } else { UI.toast('Storage is full! Upgrade it or sell something.', 'bad'); sfx('error'); } return; }
+      UI.openBuilding(b); return;
+    }
+    const a = Agents.hit(wx, wy);
+    if (a) { sfx('tap'); UI.openCitizen(a); return; }
+    if (inMap(i, j)) {
+      const uid = grid[idx(i, j)];
+      if (uid) { const b = byUid(uid); sfx('tap'); UI.openBuilding(b); return; }
+    }
+    if (UI.sheetOpen()) UI.closeSheet();
+  },
+  hover(t) { R.hover = t; },
+  zoom(z, x, y) { zoomAt(z, x, y); },
+  escape() {
+    if (R.mode === 'place' && R.ghost && R.ghost.move) { /* back where it was */ }
+    R.ghost = null; R.roadDraft = null; roadAnchor = null; R.overlay = null; setMode('view'); UI.closeModal();
+  },
+  /* placing a building (or moving one) */
+  placeMode(t, moving = null) {
+    const B = BUILD[t];
+    let i, j;
+    if (moving) { i = moving.i; j = moving.j; }
+    else { const [ci, cj] = screenToTile(R.w / 2, R.h / 2); i = ci - Math.floor(B.w / 2); j = cj - Math.floor(B.d / 2); const f = findSpot(t, i, j); if (f) [i, j] = f; }
+    R.ghost = { t, i, j, w: B.w, d: B.d, move: moving, ok: false };
+    H.ghostTo(i, j);
+    setMode('place', moving ? `Move ${BUILD[t].name}` : `${BUILD[t].name} · 🪙${UI.fmt(costOf(t))}`, true);
+  },
+  ghostTo(i, j) { const g = R.ghost; if (!g) return; g.i = i; g.j = j; g.ok = !canPlace(g.t, i, j, g.move ? g.move.uid : 0); },
+  ghostDrop() { if (R.ghost && R.ghost.ok) sfx('tap'); },
+  confirmPlace() {
+    const g = R.ghost; if (!g) return;
+    if (g.move) { if (moveBuilding(g.move, g.i, g.j)) { sfx('build'); H.escape(); } else { sfx('error'); UI.toast('It doesn’t fit there', 'bad'); } return; }
+    const r = build(g.t, g.i, g.j);
+    if (typeof r === 'string') { sfx('error'); UI.toast(r === 'coins' ? 'Not enough coins' : r === 'locked' ? 'Buy this land first' : 'It doesn’t fit there', 'bad'); return; }
+    r.doneSpan = r.done - Date.now();
+    sfx('build'); R.shake = 2.5; H.celebrate(r, '-' + UI.fmt(costOf(g.t)), '#ff9a8a');
+    /* keep placing homes and roads in a row; anything else, we're done */
+    if (g.t === 'home' && W.s.coins >= costOf('home')) { const f = findSpot('home', g.i + 2, g.j) || findSpot('home', g.i, g.j + 2); if (f) H.ghostTo(...f); setMode('place', `${BUILD.home.name} · 🪙${UI.fmt(costOf('home'))}`, true); }
+    else H.escape();
+    UI.refreshHUD();
+  },
+  /* roads */
+  roadMode() { setMode('road', 'Drag to draw roads · two fingers to pan', false); },
+  roadStart(t) { roadAnchor = t; R.roadDraft = [[t[0], t[1], canRoad(t[0], t[1])]]; },
+  roadDrag(t) {
+    if (!roadAnchor) return;
+    const [a, b] = roadAnchor, [c, d] = t, out = [];
+    const horizFirst = Math.abs(c - a) >= Math.abs(d - b);
+    const push = (i, j) => { if (!out.some(p => p[0] === i && p[1] === j)) out.push([i, j, canRoad(i, j) || isRoad(i, j)]); };
+    if (horizFirst) { for (let i = a; i !== c + Math.sign(c - a || 1); i += Math.sign(c - a || 1)) { push(i, b); if (i === c) break; } for (let j = b; ; j += Math.sign(d - b || 1)) { push(c, j); if (j === d) break; } }
+    else { for (let j = b; ; j += Math.sign(d - b || 1)) { push(a, j); if (j === d) break; } for (let i = a; ; i += Math.sign(c - a || 1)) { push(i, d); if (i === c) break; } }
+    R.roadDraft = out;
+    const n = out.filter(p => canRoad(p[0], p[1])).length;
+    setMode('road', `${n} road tile${n === 1 ? '' : 's'} · 🪙${n * BUILD.road.cost}`, n > 0);
+  },
+  roadEnd(t) { if (!t) H.roadDrag(roadAnchor); roadAnchor = null; },
+  roadCancelDrag() { R.roadDraft = null; roadAnchor = null; },
+  confirmRoad() {
+    if (!R.roadDraft) return;
+    const n = buildRoads(R.roadDraft.map(p => [p[0], p[1]]));
+    if (n === -1) { sfx('error'); UI.toast('Not enough coins', 'bad'); return; }
+    if (n > 0) { sfx('road'); const p = R.roadDraft[R.roadDraft.length - 1]; floatText(tx(p[0], p[1]), ty(p[0], p[1]), '-' + n * BUILD.road.cost, '#ff9a8a'); }
+    R.roadDraft = null; setMode('road', 'Drag to draw more roads · ✕ when done', false); UI.refreshHUD();
+  },
+  roadCancel() { R.roadDraft = null; },
+  /* bulldozing */
+  bulldoze() { if (R.mode === 'bulldoze') return H.escape(); UI.closeSheet(); setMode('bulldoze', 'Tap a road, tree or building to clear it', false); },
+  doze(i, j) {
+    if (!inMap(i, j)) return;
+    const k = idx(i, j);
+    if (grid[k]) { const b = byUid(grid[k]); if (BUILD[b.t].cat === 'civic' && b.t !== 'market') { UI.toast('City Hall and Storage can only be moved', 'bad'); sfx('error'); return; } UI.confirmBox(`Demolish this ${BUILD[b.t].name}?`, 'You get nothing back.', () => { demolish(b); sfx('demolish'); R.shake = 4; }); return; }
+    if (W.s.road[k] === 2) { UI.toast('The highway stays', 'bad'); sfx('error'); return; }
+    if (W.s.road[k]) { removeRoad(i, j); sfx('demolish'); return; }
+    if (W.s.deco[k]) { if (!unlockedAt(i, j)) { UI.toast('Buy this land first', 'bad'); return; } if (clearDeco(i, j)) { sfx('demolish'); floatText(tx(i, j), ty(i, j) + 8, '-20', '#ff9a8a'); } else { sfx('error'); } UI.refreshHUD(); }
+  },
+  overlay(v) { R.overlay = v; UI.toast(v === 'happy' ? 'Happiness map: green is happy. Tap the map to close.' : 'Red homes lack power. Tap the map to close.'); },
+  celebrate(b, txt, col) {
+    if (!b) return; const B = BUILD[b.t];
+    floatText(tx(b.i, b.j) + (B.w - B.d) * 16, ty(b.i, b.j) + (B.w + B.d) * 4, txt, col || '#ffe066');
+  },
+};
+/* a free spot near (i, j) for type t */
+function findSpot(t, i, j) {
+  for (let r = 0; r < 8; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+    if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+    if (!canPlace(t, i + di, j + dj)) {
+      /* prefer spots by a road */
+      const B = BUILD[t]; let road = false;
+      for (let x = -1; x <= B.w; x++) for (let y = -1; y <= B.d; y++) if (isRoad(i + di + x, j + dj + y)) road = true;
+      if (road || r > 5) return [i + di, j + dj];
+    }
+  }
+  return null;
+}
+
+/* ---------- start ---------- */
+async function boot() {
+  const ld = $('#loading'), fill = ld.querySelector('u');
+  try { await loadAll(p => { fill.style.width = Math.round(p * 100) + '%'; }); }
+  catch (e) { ld.querySelector('p').textContent = 'Could not load the city. Check your connection and reload.'; console.error(e); return; }
+  initRender($('#cv'));
+  const had = load();
+  if (!had) newCity();
+  initAudio(W.s.settings);
+  R.dayCycle = W.s.settings.day !== false;
+  UI.initUI(H);
+  initInput($('#cv'), H);
+  W.listeners.add((type, d) => {
+    if (type === 'levelup') setTimeout(() => UI.levelUp(d.level, d.reward), 300);
+    if (type === 'full') UI.toast('Storage is full!', 'bad');
+  });
+  const ch = W.s.b.find(b => b.t === 'cityhall');
+  centerOn(ch ? ch.i + 2 : MAP / 2, ch ? ch.j + 3 : MAP / 2);
+  R.cam.z = Math.max(R.zMin, Math.min(R.zMax, Math.round(R.dpr)));
+  window.PC = { W, H, R, UI, Agents };
+  ld.classList.add('done'); setTimeout(() => ld.remove(), 600);
+  if (!had) UI.mayorCreator(W.s.mayor, W.s.name, (look, name) => { W.s.mayor = look; W.s.name = name; save(true); UI.tutorial(); }, true);
+  else UI.tutorial();
+  UI.refreshHUD();
+  let last = performance.now(), tutT = 0;
+  const loop = t => {
+    const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    tick();
+    Agents.update(dt);
+    frame(Date.now(), dt);
+    tutT += dt; if (tutT > 1) { tutT = 0; if ($('#modal').hidden) UI.tutorial(); }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
+  addEventListener('pagehide', () => save(true));
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+boot();

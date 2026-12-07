@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>PocketCity</title>
+<meta name="description" content="Build a pixel-art city on your phone: roads, homes that grow into skyscrapers, factories, shops, parks and a basketball arena.">
+<meta name="theme-color" content="#151a2b">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PocketCity">
+<meta property="og:description" content="A pixel-art city builder for your phone.">
+<meta property="og:image" content="https://eddyarriaga00.github.io/pocket-city/icons/icon-512.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PocketCity">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Jersey+10&display=swap">
+<link rel="stylesheet" href="css/game.css">
+</head>
+<body data-mode="view">
+<canvas id="cv"></canvas>
+<div id="hud"></div>
+<div id="advisor" hidden></div>
+<div id="placebar" hidden></div>
+<nav id="dock"></nav>
+<div id="sheet" class="sheet" hidden></div>
+<div id="modal" class="modal" hidden></div>
+<div id="toasts"></div>
+<div id="loading"><h1 class="logo">Pocket<span>City</span></h1><div class="lbar"><u></u></div><p>Laying the first roads…</p></div>
+<noscript><p style="font:16px system-ui;color:#fff;padding:40px;text-align:center">PocketCity needs JavaScript.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
