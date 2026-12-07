@@ -1,6 +1,6 @@
 /* The city: the land, what is built on it, and the simulation (roads to the highway, power, water, sewage, services,
    happiness, population, taxes, factories, shops, home upgrades, orders, the trade depot), saved on the device. */
-import { MAP, BLOCK, BUILD, ITEMS, RAW, HOME_POP, HOME_NEED, HOME_MAX, LEVEL_XP, levelReward, FACTORY_SLOTS, FACTORY_UPGRADE, SHOP_SLOTS, SHOP_SLOT_COST, STORAGE_START, STORAGE_STEP, storageUpgradeCost, landCost } from './data.js';
+import { MAP, BLOCK, BUILD, ITEMS, RAW, SPECS, specBoost, INCIDENTS, HOME_POP, HOME_NEED, HOME_MAX, LEVEL_XP, levelReward, FACTORY_SLOTS, FACTORY_UPGRADE, SHOP_SLOTS, SHOP_SLOT_COST, STORAGE_START, STORAGE_STEP, storageUpgradeCost, landCost } from './data.js';
 
 export const SAVE_KEY = 'pocketcity.v1';
 export const now = () => Date.now();
@@ -98,6 +98,7 @@ export function canPlace(t, i, j, ignore = 0) {
     if (!inMap(a, b) || !unlockedAt(a, b)) return 'locked';
     const k = idx(a, b);
     if (W.s.terrain[k] === 0 || W.s.terrain[k] === 3) return 'water';
+    if (B.on === 'sand' && W.s.terrain[k] !== 2) return 'sand';
     if (W.s.road[k]) return 'road';
     if (grid[k] && grid[k] !== ignore) return 'taken';
   }
@@ -136,6 +137,9 @@ export function demolish(b) {
   rebuildGrid(); refresh(); save();
   return true;
 }
+
+/* parks, the beach and landmarks are fine without a road; everything else needs one to the highway */
+export const needsRoad = t => { const c = BUILD[t].cat; return c !== 'park' && c !== 'land'; };
 
 /* ---------- roads ---------- */
 export const isRoad = (i, j) => inMap(i, j) && W.s.road[idx(i, j)] > 0;
@@ -329,24 +333,30 @@ export function refresh() {
     const need = HOME_NEED[lv];
     if (!h.road) h.miss.push('road');
     for (const u of ['power', 'water', 'sewer']) { D[u][1] += need; if (left[u] >= need) left[u] -= need; else h.miss.push(u); }
-    let happy = 30, boost = 0, svc = {};
+    let happy = 40, svc = {}, sums = {};
     for (const p of providers) {
       const B = BUILD[p.t];
       if (Math.hypot(p.cx - h.cx, p.cy - h.cy) > B.r) continue;
       if (B.cat === 'service') { const key = p.t === 'hospital' ? 'clinic' : p.t; if (!svc[key]) { svc[key] = 1; happy += B.happy; } }
-      else { happy += B.happy; boost += B.boost || 0; }
+      else { happy += B.happy; if (B.spec) sums[B.spec] = (sums[B.spec] || 0) + B.boost; }
     }
+    /* each kind of specialization stacks with diminishing returns */
+    let boost = 0; h.spec = {};
+    for (const k in sums) { h.spec[k] = specBoost(k, sums[k]); boost += h.spec[k]; }
+    h.specSum = sums;
+    if (h.inc) { happy -= 15; h.miss.push('inc'); }
     happy = Math.min(happy, 100);
     let smog = 0; for (const f of smoggers) if (Math.hypot(f.cx - h.cx, f.cy - h.cy) <= BUILD[f.t].smog + 1) smog = 1;
     if (smog) { happy -= 25; h.miss.push('smog'); }
-    h.svc = svc; h.boost = Math.min(boost, 100); h.happy = Math.max(0, Math.min(100, happy));
+    h.svc = svc; h.boost = boost; h.happy = Math.max(0, Math.min(100, happy));
     const ok = h.road && !h.miss.some(m => m === 'power' || m === 'water' || m === 'sewer');
-    h.pop = ok && !(h.done && h.lvl === 1) ? Math.round(HOME_POP[lv] * (1 + h.boost / 100)) : 0;
+    h.pop = ok && !(h.done && h.lvl === 1) ? Math.round(HOME_POP[lv] * (1 + h.boost / 100) * (h.inc ? 0.5 : 1)) : 0;
     D.pop += h.pop; D.happy += h.happy * h.pop; D.homes++; D.maxPop += Math.round(HOME_POP[lv] * (1 + h.boost / 100));
     for (const m of h.miss) D.issues[m] = (D.issues[m] || 0) + 1;
   }
   D.happy = D.pop ? Math.round(D.happy / D.pop) : 50;
-  D.taxRate = D.pop * 0.05 * (0.6 + 0.8 * D.happy / 100);   // coins a minute
+  /* coins a minute: grows a little slower than the population, and happier towns pay more */
+  D.taxRate = 0.5 * Math.pow(D.pop, 0.9) * (0.6 + 0.8 * D.happy / 100);
   D.taxCap = Math.max(300, Math.round(D.taxRate * 240));
   W.derived = D;
   return D;
@@ -356,13 +366,54 @@ export function tick() {
   const s = W.s, t = now();
   const dt = Math.min(t - (s.taxT || t), 1000 * 3600 * 12) / 60000;
   if (dt > 0) { s.tax = Math.min((s.tax || 0) + W.derived.taxRate * dt, W.derived.taxCap); s.taxT = t; }
-  if (t - lastTick > 1000) { lastTick = t; refresh(); tickOrders(); }
+  if (t - lastTick > 1000) { lastTick = t; refresh(); tickOrders(); tickIncidents(); }
 }
 export function collectTax() {
   const s = W.s, c = Math.floor(s.tax);
   if (c < 1) return 0;
   s.coins += c; s.tax -= c; s.stats.earned += c; addXP(Math.max(1, Math.round(c / 100))); save();
   return c;
+}
+
+/* ---------- incidents ----------
+   Now and then a home outside a service's reach has a fire, a break-in or sick residents (only once that service can
+   be built). It houses half as many people until help comes: tap it to call help from the next town for a fee, or
+   build the service nearby and it is handled for you. */
+export const incidentFee = () => 40 + W.s.level * 15;
+function tickIncidents() {
+  const s = W.s, t = now();
+  const kinds = Object.entries(INCIDENTS).filter(([, I]) => s.level >= I.lvl);
+  if (!kinds.length) return;
+  const homes = s.b.filter(b => b.t === 'home');
+  /* a service built in reach takes care of it */
+  for (const h of homes) if (h.inc && h.svc && h.svc[INCIDENTS[h.inc.type].svc] && !h.inc.sent) { h.inc.sent = t; emit('dispatch', { b: h, auto: true }); }
+  /* help that was sent always arrives in the end (say the app was closed while the truck drove over) */
+  for (const h of homes) if (h.inc && h.inc.sent && t - h.inc.sent > 30000) resolveIncident(h);
+  const active = homes.filter(h => h.inc).length;
+  if (active >= 1 + Math.floor(homes.length / 10) || t < (s.incNext || 0)) return;
+  const cands = [];
+  for (const h of homes) { if (h.inc || h.done || !h.pop) continue; for (const [k, I] of kinds) if (!h.svc[I.svc]) cands.push([h, k]); }
+  if (!cands.length) { s.incNext = t + 60000; return; }
+  /* about one every three to six minutes while some homes lack cover */
+  s.incNext = t + (180 + Math.random() * 180) * 1000;
+  if (!s.incSeen) { s.incSeen = 1; s.incNext = t + 90000; return; }
+  const [h, k] = cands[Math.floor(Math.random() * cands.length)];
+  h.inc = { type: k, t };
+  refresh(); save();
+  emit('incident', h);
+}
+/* call help: pay the fee (unless a service is already on its way) */
+export function sendHelp(h) {
+  if (!h.inc || h.inc.sent) return false;
+  const fee = incidentFee(); if (W.s.coins < fee) return 'coins';
+  W.s.coins -= fee; h.inc.sent = now(); save();
+  emit('dispatch', { b: h, auto: false });
+  return true;
+}
+export function resolveIncident(h) {
+  if (!h.inc) return;
+  h.inc = null; W.s.stats.helped = (W.s.stats.helped || 0) + 1; addXP(6); refresh(); save();
+  emit('resolved', h);
 }
 
 /* ---------- saving ---------- */

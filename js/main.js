@@ -1,8 +1,8 @@
 /* PocketCity: start up, the loop, and what a tap means in each mode (looking around, placing a building, drawing
    roads, bulldozing). */
-import { BUILD, MAP, ITEMS } from './data.js';
+import { BUILD, MAP, ITEMS, INCIDENTS } from './data.js';
 import { loadAll } from './assets.js';
-import { W, newCity, loadBest, save, tick, refresh, build, canPlace, moveBuilding, buildRoads, canRoad, removeRoad, clearDeco, demolish, collect, collectTax, readyOf, grid, idx, inMap, byUid, costOf, emit, canUpgradeHome, isRoad, unlockedAt } from './world.js';
+import { W, newCity, loadBest, save, tick, refresh, build, canPlace, moveBuilding, buildRoads, canRoad, removeRoad, clearDeco, demolish, collect, collectTax, readyOf, grid, idx, inMap, byUid, costOf, emit, canUpgradeHome, isRoad, unlockedAt, resolveIncident } from './world.js';
 import { R, initRender, frame, centerOn, screenToTile, toWorld, toScreen, tx, ty, floatText, bubbles, animate, dust } from './render.js';
 import { initInput, zoomTo, camUpdate, panTo } from './input.js';
 import { fly, haptic, confetti, flash, calm } from './fx.js';
@@ -33,12 +33,12 @@ const H = {
     if (R.mode === 'place') { const g = R.ghost; H.ghostTo(i - Math.floor(g.w / 2), j - Math.floor(g.d / 2)); return; }
     if (R.mode === 'bulldoze') return H.doze(i, j);
     if (R.mode === 'road') return;
-    if (R.overlay) { R.overlay = null; }
     /* a bubble first */
     for (const bb of bubbles) {
       if (Math.abs(wx - bb.x) > 11 || Math.abs(wy - bb.y) > 12) continue;
       if (bb.land) { UI.openLand(bb.land); return; }
       const b = bb.b; if (!b) continue;
+      if (b.inc) { sfx('tap'); UI.openIncident(b); return; }
       if (b.t === 'cityhall') { const c = collectTax(); if (c) { sfx('coin'); haptic(); H.celebrate(b, '+' + UI.fmt(c), null, ['🪙', 'coins', Math.ceil(Math.log2(c + 1))]); } return; }
       if (readyOf(b).length) { const it = readyOf(b)[0].item, n = collect(b); if (n) { sfx('collect'); haptic(); animate(b, 'pop'); H.celebrate(b, '+' + n, null, [ITEMS[it].icon, 'item', n]); } else { UI.toast('Storage is full! Upgrade it or sell something.', 'bad'); sfx('error'); } return; }
       UI.openBuilding(b); return;
@@ -55,7 +55,7 @@ const H = {
   zoom(z, x, y) { zoomTo(z, x, y); },
   escape() {
     if (R.mode === 'place' && R.ghost && R.ghost.move) { /* back where it was */ }
-    R.ghost = null; R.roadDraft = null; roadAnchor = null; R.overlay = null; setMode('view'); UI.closeModal();
+    R.ghost = null; R.roadDraft = null; roadAnchor = null; setMode('view'); UI.closeModal();
   },
   /* placing a building (or moving one) */
   placeMode(t, moving = null) {
@@ -63,11 +63,19 @@ const H = {
     let i, j;
     if (moving) { i = moving.i; j = moving.j; }
     else { const [ci, cj] = screenToTile(R.w / 2, R.h / 2); i = ci - Math.floor(B.w / 2); j = cj - Math.floor(B.d / 2); const f = findSpot(t, i, j); if (f) [i, j] = f; }
-    R.ghost = { t, i, j, w: B.w, d: B.d, move: moving, ok: false };
+    const label = moving ? `Move ${BUILD[t].name}` : `${BUILD[t].name} · 🪙${UI.fmt(costOf(t))}`;
+    R.ghost = { t, i, j, w: B.w, d: B.d, move: moving, ok: false, label };
+    setMode('place', label, true);
     H.ghostTo(i, j);
-    setMode('place', moving ? `Move ${BUILD[t].name}` : `${BUILD[t].name} · 🪙${UI.fmt(costOf(t))}`, true);
   },
-  ghostTo(i, j) { const g = R.ghost; if (!g) return; g.i = i; g.j = j; g.ok = !canPlace(g.t, i, j, g.move ? g.move.uid : 0); },
+  ghostTo(i, j) {
+    const g = R.ghost; if (!g) return;
+    g.i = i; g.j = j; const why = canPlace(g.t, i, j, g.move ? g.move.uid : 0); g.ok = !why;
+    /* the place bar says why a spot won't do */
+    const sp = bar.querySelector('span'); if (!sp) return;
+    sp.innerHTML = why ? `<em class="no">${{ locked: 'Buy this land first', water: 'Can’t build on water', road: 'A road is in the way', taken: 'Something is already here', sand: 'Must stand on sand by the water' }[why] || 'Can’t build here'}</em>` : g.label;
+    const ok = bar.querySelector('[data-p="ok"]'); if (ok) ok.disabled = !!why;
+  },
   ghostDrop() { if (R.ghost && R.ghost.ok) sfx('tap'); },
   confirmPlace() {
     const g = R.ghost; if (!g) return;
@@ -78,7 +86,7 @@ const H = {
     animate(r, 'drop'); sfx('drop'); setTimeout(() => sfx('thud'), 190); haptic(12);
     if (cost) H.celebrate(r, '-' + UI.fmt(cost), '#ff9a8a');
     /* keep placing homes and roads in a row; anything else, we're done */
-    if (g.t === 'home' && W.s.coins >= costOf('home')) { const f = findSpot('home', g.i + 2, g.j) || findSpot('home', g.i, g.j + 2); if (f) H.ghostTo(...f); setMode('place', `${BUILD.home.name} · 🪙${UI.fmt(costOf('home'))}`, true); }
+    if (g.t === 'home' && W.s.coins >= costOf('home')) { g.label = `${BUILD.home.name} · 🪙${UI.fmt(costOf('home'))}`; setMode('place', g.label, true); const f = findSpot('home', g.i + 2, g.j) || findSpot('home', g.i, g.j + 2); H.ghostTo(...(f || [g.i, g.j])); }
     else H.escape();
     UI.refreshHUD();
   },
@@ -120,7 +128,7 @@ const H = {
     if (W.s.road[k]) { removeRoad(i, j); sfx('demolish'); return; }
     if (W.s.deco[k]) { if (!unlockedAt(i, j)) { UI.toast('Buy this land first', 'bad'); return; } if (clearDeco(i, j)) { sfx('demolish'); floatText(tx(i, j), ty(i, j) + 8, '-20', '#ff9a8a'); } else { sfx('error'); } UI.refreshHUD(); }
   },
-  overlay(v) { R.overlay = v; UI.toast(v === 'happy' ? 'Happiness map: green is happy. Tap the map to close.' : 'Red homes lack power. Tap the map to close.'); },
+  overlay(v) { UI.openLens(v); },
   /* a number floats up from a building; with a reward, its icons fly to the counter */
   celebrate(b, txt, col, reward) {
     if (!b) return; const B = BUILD[b.t];
@@ -161,6 +169,15 @@ async function boot() {
   W.listeners.add((type, d) => {
     if (type === 'levelup') setTimeout(() => { UI.levelUp(d.level, d.reward); confetti(); flash(); sfx('fanfare'); haptic(30); }, 300);
     if (type === 'finished' && !booting) { animate(d, 'pop'); sfx('pop'); }
+    if (type === 'incident') { const I = INCIDENTS[d.inc.type]; UI.toast(`${I.icon} ${I.say} Tap it to send help.`, 'bad'); sfx('error'); UI.news && UI.news(I.say); }
+    if (type === 'dispatch') {
+      /* the nearest station of that kind sends its truck; otherwise help comes in from the highway */
+      const I = INCIDENTS[d.b.inc.type], kinds = I.svc === 'clinic' ? ['clinic', 'hospital'] : [I.svc];
+      const st = W.s.b.filter(x => kinds.includes(x.t) && !x.done).sort((a, b) => Math.hypot(a.i - d.b.i, a.j - d.b.j) - Math.hypot(b.i - d.b.i, b.j - d.b.j))[0];
+      Agents.dispatch(d.b, I.car, st || null, () => resolveIncident(d.b));
+      sfx('siren');
+    }
+    if (type === 'resolved') { animate(d, 'pop'); sfx('bell'); H.celebrate(d, 'Saved!', '#9af0b0', ['⭐', 'xp', 2]); }
     if (type === 'full') UI.toast('Storage is full!', 'bad');
   });
   const ch = W.s.b.find(b => b.t === 'cityhall');

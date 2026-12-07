@@ -1,9 +1,9 @@
 /* Drawing the city: an isometric camera that zooms in whole steps (one world pixel is always a whole number of screen
    pixels, so the pixel art stays sharp), the ground, then everything standing on it sorted back to front, then the
    bubbles, smoke and clouds. The day turns to night by mixing the day and night atlases. */
-import { MAP, BUILD, BLOCK, ITEMS } from './data.js';
+import { MAP, BUILD, BLOCK, ITEMS, INCIDENTS, SPECS, specBoost } from './data.js';
 import { A, spr, setNight, icon } from './assets.js';
-import { W, idx, inMap, grid, roadMask, unlockedAt, readyOf, now, landOffer, canUpgradeHome, isRoad } from './world.js';
+import { W, idx, inMap, grid, roadMask, unlockedAt, readyOf, now, landOffer, canUpgradeHome, isRoad, needsRoad } from './world.js';
 import { Agents } from './agents.js';
 
 export const R = { cv: null, ctx: null, dpr: 1, w: 0, h: 0, cam: { x: 0, y: 380, z: 3 }, zMin: 1, zMax: 6, ox: 0, oy: 0, night: 0, t: 0,
@@ -220,6 +220,12 @@ function drawBuilding(b, t) {
     c.strokeStyle = `rgba(255,255,255,${a + 0.4})`; c.lineWidth = 1;
     c.beginPath(); c.moveTo(x, y + 0.5); c.lineTo(x + B.w * 32, y + B.w * 16 + 0.5); c.lineTo(x + (B.w - B.d) * 32, y + (B.w + B.d) * 16 + 0.5); c.lineTo(x - B.d * 32, y + B.d * 16 + 0.5); c.closePath(); c.stroke();
   }
+  /* a fire: flames licking up and black smoke */
+  if (b.inc && b.inc.type === 'fire') {
+    const B = BUILD[b.t], x = tx(b.i + B.w / 2, b.j + B.d / 2), y = ty(b.i + B.w / 2, b.j + B.d / 2) - 10 - b.lvl * 3;
+    for (let k = 0; k < 2; k++) R.particles.push({ x: x + (Math.random() - 0.5) * 22, y: y + Math.random() * 6, vx: (Math.random() - 0.5) * 6, vy: -18 - Math.random() * 14, life: 0, max: 0.5 + Math.random() * 0.4, s: 0.8 + Math.random() * 0.5, flame: true });
+    if (Math.random() < 0.3) R.particles.push({ ...puff(x + (Math.random() - 0.5) * 16, y - 10, 1.4), dark: true });
+  }
   /* smoke from the chimneys */
   if (!b.done && Math.random() < 0.06) {
     const x = tx(b.i, b.j), y = ty(b.i, b.j);
@@ -247,13 +253,15 @@ function drawParticles(c, dt) {
     p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt;
     if (p.dust) { p.vx *= Math.exp(-dt * 5); p.vy *= Math.exp(-dt * 5); } else p.vx *= 0.995;
     const k = p.life / p.max, r = Math.round((p.dust ? 3 + k * 4 : 2 + k * 6) * p.s);
+    if (p.flame) { const r2 = Math.max(1, Math.round((1 - k) * 4 * p.s)); c.fillStyle = k < 0.3 ? '#fff4a0' : k < 0.6 ? '#ffb030' : '#e8482a'; c.globalAlpha = 1 - k * 0.6; c.fillRect(Math.round(p.x - r2 / 2), Math.round(p.y - r2 / 2), r2, r2); c.globalAlpha = 1; continue; }
+    if (p.dark) { c.fillStyle = `rgba(40,36,40,${(1 - k) * 0.6})`; c.fillRect(Math.round(p.x - r / 2), Math.round(p.y - r / 2), r, r); continue; }
     if (p.dust) { c.fillStyle = `rgba(${Math.round(222 * (1 - n * 0.55))},${Math.round(206 * (1 - n * 0.55))},${Math.round(176 * (1 - n * 0.45))},${(1 - k) * 0.8})`; c.fillRect(Math.round(p.x - r / 2), Math.round(p.y - r / 2), r, r); continue; }
     const g = p.steam ? 240 : 180 - k * 30;
     c.fillStyle = `rgba(${Math.round(g * (1 - n * 0.6))},${Math.round(g * (1 - n * 0.6))},${Math.round((g + 10) * (1 - n * 0.5))},${(1 - k) * 0.55})`;
     c.fillRect(Math.round(p.x - r / 2), Math.round(p.y - r / 2), r, r);
   }
   R.particles = R.particles.filter(p => p.life < p.max);
-  if (R.particles.length > 220) R.particles.splice(0, R.particles.length - 220);
+  if (R.particles.length > 320) R.particles.splice(0, R.particles.length - 320);
 }
 
 /* bubbles: a white pixel balloon with an icon, bobbing */
@@ -278,11 +286,12 @@ function drawBubbles(c, t) {
     if (b.t === 'cityhall' && s.tax >= Math.max(20, D.taxCap * 0.05)) { e = '🪙'; tag = 'good'; }
     else if ((B.cat === 'industry' || B.cat === 'shop') && readyOf(b).length) e = ITEMS[readyOf(b)[0].item].icon;
     else if (b.t === 'market' && s.market.some(x => x.end <= now())) e = '💰';
+    else if (b.inc) { e = INCIDENTS[b.inc.type].icon; tag = b.inc.sent ? 'good' : 'warn'; }
     else if (b.t === 'home') {
-      const m = b.miss && b.miss[0];
+      const m = b.miss && b.miss.find(x => x !== 'inc');
       if (m) { e = { road: '🚧', power: '⚡', water: '💧', sewer: '🚽', smog: '😷' }[m]; tag = 'warn'; }
       else if (canUpgradeHome(b)) { e = '⬆️'; tag = 'good'; }
-    } else if (!b.road && B.cat !== 'park' && B.cat !== 'land') { e = '🚧'; tag = 'warn'; }
+    } else if (!b.road && needsRoad(b.t)) { e = '🚧'; tag = 'warn'; }
     if (e) bubble(c, x, y, e, t, b.uid, tag);
     if (e) bubbles[bubbles.length - 1].b = b;
   }
@@ -298,6 +307,51 @@ function drawBubbles(c, t) {
   }
   /* citizens with something to ask */
   Agents.bubbles(c, t, bubble);
+  /* while placing: what the new building would do for (or to) the homes around it */
+  if (R.ghost && R.mode === 'place') previewChips(c, R.ghost);
+  if (R.overlay) lensChips(c);
+}
+/* a small pixel label above a home */
+const EMO = /\p{Extended_Pictographic}\uFE0F?/u;
+function chip(c, x, y, txt, bg, fg = '#fff') {
+  /* an emoji in the label is drawn as a pixel icon, the rest as text */
+  const m = txt.match(EMO), emo = m && m[0];
+  if (emo) txt = txt.replace(emo, '').replace(/\s+/g, ' ').trim();
+  c.font = '7px "Pixelify Sans", monospace'; c.textAlign = 'left'; c.textBaseline = 'middle';
+  const tw = txt ? Math.ceil(c.measureText(txt).width) : 0, iw = emo ? 9 : 0, w = tw + iw + (emo && txt ? 2 : 0) + 6;
+  x = Math.round(x); y = Math.round(y);
+  const x0 = Math.round(x - w / 2);
+  c.fillStyle = 'rgba(16,14,28,0.9)'; c.fillRect(x0 - 1, y - 6, w + 2, 12);
+  c.fillStyle = bg; c.fillRect(x0, y - 5, w, 10);
+  if (emo) c.drawImage(icon(emo, 9), x0 + 3, y - 4.5);
+  if (txt) { c.fillStyle = fg; c.fillText(txt, x0 + 3 + iw + (emo ? 2 : 0), y + 0.5); }
+}
+const homeTop = h => { const B = BUILD.home; return [tx(h.i + B.w / 2, h.j + B.d / 2), ty(h.i + B.w / 2, h.j + B.d / 2) - 18 - h.lvl * 4]; };
+function previewChips(c, g) {
+  const B = BUILD[g.t]; if (!B.r && !B.smog) return;
+  const cx = g.i + B.w / 2, cy = g.j + B.d / 2;
+  for (const h of W.s.b) {
+    if (h.t !== 'home') continue;
+    const d = Math.hypot(h.i + 1 - cx, h.j + 1 - cy), [x, y] = homeTop(h);
+    if (B.smog && d <= B.smog + 1) { chip(c, x, y, '😷 smog', '#8a5a3a'); continue; }
+    if (!B.r || d > B.r) continue;
+    if (B.spec) { const sum = (h.specSum && h.specSum[B.spec]) || 0, gain = specBoost(B.spec, sum + B.boost) - specBoost(B.spec, sum); chip(c, x, y, `+${gain}% 👥`, gain >= 5 ? '#2f9a48' : '#5a7a4a'); }
+    else if (B.cat === 'service') { const key = g.t === 'hospital' ? 'clinic' : g.t; chip(c, x, y, h.svc && h.svc[key] ? 'covered' : `+${B.happy} 😊`, h.svc && h.svc[key] ? '#555a70' : '#2f9a48'); }
+    else chip(c, x, y, `+${B.happy} 😊`, '#2f9a48');
+  }
+}
+/* the map views: a label over each home */
+function lensChips(c) {
+  const L = R.overlay;
+  for (const h of W.s.b) {
+    if (h.t !== 'home' || h.done && h.lvl === 1) continue;
+    const [x, y] = homeTop(h);
+    if (L === 'happy') chip(c, x, y, `${h.happy >= 75 ? '😄' : h.happy >= 55 ? '🙂' : h.happy >= 35 ? '😐' : '😟'} ${h.happy}%`, `hsl(${Math.round(h.happy * 1.2)},55%,38%)`);
+    else if (L === 'boost') chip(c, x, y, `+${h.boost || 0}%`, h.boost >= 60 ? '#2f9a48' : h.boost > 0 ? '#4a7a5a' : '#555a70');
+    else if (L === 'smog') { if (h.miss && h.miss.includes('smog')) chip(c, x, y, '😷', '#8a5a3a'); }
+    else if (['power', 'water', 'sewer'].includes(L)) { if (h.miss && h.miss.includes(L)) chip(c, x, y, { power: '⚡ no power', water: '💧 no water', sewer: '🚽 no sewage' }[L], '#b03a30'); }
+    else if (['fire', 'police', 'clinic'].includes(L)) chip(c, x, y, h.svc && h.svc[L] ? '✔' : '✖', h.svc && h.svc[L] ? '#2f9a48' : '#b03a30');
+  }
 }
 export function floatText(wx, wy, txt, col = '#ffe066') { R.floaters.push({ x: wx, y: wy, txt, col, life: 0 }); }
 function drawFloaters(c, dt) {
@@ -334,13 +388,33 @@ function drawGroundOverlays(c) {
     for (const [i, j, ok] of R.roadDraft) { c.fillStyle = ok ? 'rgba(255,255,255,0.35)' : 'rgba(240,70,60,0.45)'; c.beginPath(); diamond(c, i, j, 1, 1); c.fill(); }
   }
   if (R.mode === 'bulldoze' && R.hover) { c.fillStyle = 'rgba(240,70,60,0.4)'; c.beginPath(); diamond(c, R.hover[0], R.hover[1], 1, 1); c.fill(); }
-  /* the overlay views: show what each home lacks */
+  /* the map views */
   if (R.overlay) {
+    const L = R.overlay;
+    if (['fire', 'police', 'clinic'].includes(L)) {
+      /* the reach of every station of that kind */
+      c.fillStyle = 'rgba(90,200,255,0.22)'; c.beginPath();
+      const seen = new Set();
+      for (const p of W.s.b) {
+        if (p.done || !(p.t === L || (L === 'clinic' && p.t === 'hospital'))) continue;
+        const B = BUILD[p.t], ci = p.i + B.w / 2, cj = p.j + B.d / 2;
+        for (let j = Math.floor(cj - B.r); j <= cj + B.r; j++) for (let i = Math.floor(ci - B.r); i <= ci + B.r; i++) { const k = j * MAP + i; if (!seen.has(k) && inMap(i, j) && Math.hypot(i + 0.5 - ci, j + 0.5 - cj) <= B.r) { seen.add(k); diamond(c, i, j, 1, 1); } }
+      }
+      c.fill();
+    }
+    if (L === 'smog') {
+      c.fillStyle = 'rgba(140,100,50,0.25)'; c.beginPath();
+      for (const p of W.s.b) { const B = BUILD[p.t]; if (!B.smog || p.done) continue; const r = B.smog + 1, ci = p.i + B.w / 2, cj = p.j + B.d / 2; for (let j = Math.floor(cj - r); j <= cj + r; j++) for (let i = Math.floor(ci - r); i <= ci + r; i++) if (inMap(i, j) && Math.hypot(i + 0.5 - ci, j + 0.5 - cj) <= r) diamond(c, i, j, 1, 1); }
+      c.fill();
+    }
     for (const b of W.s.b) {
       if (b.t !== 'home') continue;
-      const bad = R.overlay === 'happy' ? null : b.miss && b.miss.includes(R.overlay);
-      c.fillStyle = R.overlay === 'happy' ? `hsla(${Math.round((b.happy || 0) * 1.2)},80%,55%,0.55)` : bad ? 'rgba(240,70,60,0.5)' : 'rgba(90,230,120,0.4)';
-      c.beginPath(); diamond(c, b.i, b.j, 2, 2); c.fill();
+      let col;
+      if (L === 'happy') col = `hsla(${Math.round((b.happy || 0) * 1.2)},80%,55%,0.55)`;
+      else if (L === 'boost') col = `hsla(${120 + Math.min(100, b.boost || 0) * 0.6},70%,${60 - Math.min(100, b.boost || 0) * 0.15}%,0.5)`;
+      else if (['fire', 'police', 'clinic'].includes(L)) col = b.svc && b.svc[L] ? 'rgba(90,230,120,0.4)' : 'rgba(240,70,60,0.45)';
+      else col = b.miss && b.miss.includes(L) ? 'rgba(240,70,60,0.5)' : 'rgba(90,230,120,0.35)';
+      c.fillStyle = col; c.beginPath(); diamond(c, b.i, b.j, 2, 2); c.fill();
     }
   }
 }

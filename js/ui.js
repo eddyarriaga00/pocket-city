@@ -1,8 +1,8 @@
 /* Everything on top of the map: the counters, the dock, the build menu, the panels for each kind of building, orders,
    storage, the trade depot, citizens, land, the mayor's look, level ups, settings, and Ava the planner's tutorial. */
-import { BUILD, ITEMS, CATS, RAW, HOME_POP, HOME_NEED, HOME_MAX, LEVEL_XP, FACTORY_UPGRADE, SHOP_SLOTS, SHOP_SLOT_COST, storageUpgradeCost, FIRST } from './data.js';
+import { BUILD, ITEMS, CATS, SPECS, INCIDENTS, RAW, HOME_POP, HOME_NEED, HOME_MAX, LEVEL_XP, FACTORY_UPGRADE, SHOP_SLOTS, SHOP_SLOT_COST, storageUpgradeCost, FIRST } from './data.js';
 import { W, now, costOf, count, maxOf, stored, has, hasAll, give, take, readyOf, slotsOf, startMaking, collect, speedUp, speedUpCost, upgradeFactory, addShopSlot, upgradeStorage, sellToCity,
-  canUpgradeHome, upgradeHome, rerollNeeds, fillOrder, skipOrder, listForSale, collectSale, cancelSale, collectTax, buyLand, demolish, save, addXP, exportSave, importSave, resetCity } from './world.js';
+  canUpgradeHome, upgradeHome, needsRoad, sendHelp, incidentFee, rerollNeeds, fillOrder, skipOrder, listForSale, collectSale, cancelSale, collectTax, buyLand, demolish, save, addXP, exportSave, importSave, resetCity } from './world.js';
 import { iconURL, thumb, portrait, personSheet, A } from './assets.js';
 import { SKIN, HAIR, CLOTH, PANTS, SHOES } from './paint.js';
 import { sfx, setAudio } from './audio.js';
@@ -33,6 +33,7 @@ export function initUI(handlers) {
     const k = t.dataset.hud;
     if (k === 'level') openLevelInfo(); else if (k === 'pop') openCityInfo(); else if (k === 'utils') openCityInfo();
     else if (k === 'coins' || k === 'gems') openCityInfo();
+    else if (k === 'lens') { if (R.overlay) closeLens(); else openLens('happy'); }
   });
   $('#sheet').addEventListener('click', onSheetClick);
   $('#modal').addEventListener('click', onSheetClick);
@@ -52,7 +53,7 @@ function buildHUD() {
       <button class="pill gold" data-hud="coins">${ic(COIN, 18)}<b id="h-coins"></b></button>
       <button class="pill gem" data-hud="gems">${ic(GEM, 16)}<b id="h-gems"></b></button>
     </div>
-    <button class="utils" data-hud="utils" id="h-utils"></button>`;
+    <div class="row2"><button class="utils" data-hud="utils" id="h-utils"></button><button class="pill lens" data-hud="lens" aria-label="Map views">${ic('🗺️', 18)}</button></div>`;
   hudBuilt = true;
 }
 /* a number counting toward its new value */
@@ -140,7 +141,7 @@ export function openBuild(cat) {
     return `<div class="tabs hs2">${tabs}</div><div class="body"><div class="hs">${cards}</div><p class="hint">${esc(CATS.find(c => c.id === buildCat).name)}: ${catHint(buildCat)}</p></div>`;
   }, { cls: 'build' });
 }
-const catHint = c => ({ home: 'zones grow into houses and towers as you upgrade them.', road: 'everything needs a road that leads to the highway.', util: 'homes need power, water and sewage. Keep supply above demand.', industry: 'factories make raw materials. More unlock as you level up.', shop: 'shops turn raw materials into goods.', service: 'services make the homes in reach happier.', park: 'parks raise happiness and boost population nearby.', land: 'landmarks give a big boost over a wide area.', civic: 'the trade depot sells your goods to other cities.' }[c]);
+const catHint = c => ({ home: 'zones grow into houses and towers as you upgrade them.', road: 'everything needs a road that leads to the highway.', util: 'homes need power, water and sewage. Keep supply above demand.', industry: 'factories make raw materials. More unlock as you level up.', shop: 'shops turn raw materials into goods.', service: 'homes outside a fire, police or health service’s reach can have fires, break-ins or illness.', edu: 'schools and libraries add an education bonus to the homes in reach.', park: 'parks and beaches raise happiness and add a population bonus nearby.', fun: 'courts, cinemas and the arena add a fun bonus. Mix bonus kinds: each one tops out.', land: 'landmarks give a big bonus over a wide area.', civic: 'the trade depot sells your goods to other cities.' }[c]);
 ACT.cat = v => { buildCat = v; sfx('tap'); };
 ACT.pick = v => {
   const B = BUILD[v], s = W.s;
@@ -171,7 +172,7 @@ export function openBuilding(b) {
     else if (b.t === 'market') body = marketPanel(b);
     else body = infoPanel(b);
     const moves = B.cat !== 'civic' || b.t === 'market' ? `<div class="row end"><button class="btn ghost" data-a="move">${ic('✋', 14)} Move</button>${b.t !== 'cityhall' && b.t !== 'storage' ? `<button class="btn ghost red" data-a="demolish">${ic('💥', 14)} Demolish</button>` : ''}</div>` : `<div class="row end"><button class="btn ghost" data-a="move">${ic('✋', 14)} Move</button></div>`;
-    return `${head}<div class="body">${!b.road && B.cat !== 'park' && B.cat !== 'land' ? `<div class="warn">${ic('🚧', 16)} Not connected to a road that leads to the highway.</div>` : ''}${body}${moves}</div>`;
+    return `${head}<div class="body">${!b.road && needsRoad(b.t) ? `<div class="warn">${ic('🚧', 16)} Not connected to a road that leads to the highway.</div>` : ''}${body}${moves}</div>`;
   });
   ACT.speed = () => { if (!speedUp(b)) fail('Not enough gems'); else { sfx('upgrade'); } };
   ACT.move = () => { closeSheet(); H.placeMode(b.t, b); };
@@ -180,8 +181,10 @@ export function openBuilding(b) {
 const homeName = b => ['', 'Cottage', 'Family House', 'Two-storey Home', 'Townhouses', 'Apartments', 'Mid-rise', 'Residential Tower', 'Skyscraper'][b.lvl] + ` · Lv ${b.lvl}`;
 function homePanel(b) {
   const D = W.derived, miss = b.miss || [];
-  const issue = { road: 'No road connection', power: 'Needs more power', water: 'Needs more water', sewer: 'Needs sewage service', smog: 'Polluted by industry nearby' };
-  const svc = ['fire', 'police', 'clinic', 'school'].map(k => `<span class="svc ${b.svc && b.svc[k] ? 'on' : ''}">${ic({ fire: '🚒', police: '🚓', clinic: '🏥', school: '🏫' }[k], 16)}</span>`).join('');
+  const issue = { road: 'No road connection', power: 'Needs more power', water: 'Needs more water', sewer: 'Needs sewage service', smog: 'Polluted by industry nearby', inc: b.inc ? `${INCIDENTS[b.inc.type].name} ${b.inc.sent ? 'Help is on the way.' : 'Half the residents have left until help comes.'}` : '' };
+  const svc = ['fire', 'police', 'clinic'].map(k => `<span class="svc ${b.svc && b.svc[k] ? 'on' : ''}">${ic({ fire: '🚒', police: '🚓', clinic: '🏥' }[k], 16)}</span>`).join('');
+  /* the specializations around this home: how far each fills toward its cap */
+  const specs = Object.entries(SPECS).map(([k, S]) => { const v = (b.spec && b.spec[k]) || 0; return `<div class="spec ${v ? 'on' : ''}">${ic(S.icon, 16)}<i><u style="width:${v / S.cap * 100}%"></u></i><small>+${v}%</small></div>`; }).join('');
   let up = '';
   if (b.lvl < HOME_MAX && b.need) {
     const cells = Object.entries(b.need).map(([id, n]) => { const h = W.s.items[id] || 0; return `<div class="need ${h >= n ? 'ok' : ''}">${ic(ITEMS[id].icon, 28)}<small>${Math.min(h, n)}/${n}</small><i>${esc(ITEMS[id].name)}</i></div>`; }).join('');
@@ -190,10 +193,22 @@ function homePanel(b) {
       <p class="hint">Make goods in factories and shops. Higher levels also need more power, water and sewage (${HOME_NEED[b.lvl + 1]} each).</p>`;
   } else if (b.lvl >= HOME_MAX) up = `<p class="hint good">${ic('🏆', 16)} Fully grown! A landmark of the skyline.</p>`;
   return `<div class="stats"><span>${ic('👥', 16)} <b>${b.pop || 0}</b> residents</span><span>${ic('😊', 16)} <b>${b.happy ?? 50}%</b></span>${b.boost ? `<span>${ic('🌳', 16)} +${b.boost}%</span>` : ''}</div>
-    ${miss.length ? miss.map(m => `<div class="warn">${ic({ road: '🚧', power: '⚡', water: '💧', sewer: '🚽', smog: '😷' }[m], 16)} ${issue[m]}</div>`).join('') : ''}
-    <div class="svcs">Services in reach: ${svc}</div>${up}`;
+    ${miss.length ? miss.map(m => `<div class="warn">${ic({ road: '🚧', power: '⚡', water: '💧', sewer: '🚽', smog: '😷', inc: b.inc ? INCIDENTS[b.inc.type].icon : '❗' }[m], 16)} ${issue[m]}</div>`).join('') : ''}
+    ${b.inc && !b.inc.sent ? `<div class="row"><button class="btn red" data-a="help">${ic('🚨', 14)} Send help ${costTag(incidentFee())}</button></div>` : ''}
+    <div class="svcs">Services in reach: ${svc}</div>
+    <h3>Neighborhood <small>more people move in</small></h3><div class="specs">${specs}</div>${up}`;
 }
 ACT.upgrade = () => { const b = R.sel; const r = upgradeHome(b); if (r) { sfx('upgrade'); haptic(15); animate(b, 'pop'); closeSheet(); H.celebrate(b, `+${fmt(r.coins)}`, null, [COIN, 'coins', 6]); setTimeout(() => H.celebrate(b, '', null, ['⭐', 'xp', 3]), 250); toast(`${ic('⬆️', 16)} Home upgraded! ${ic(COIN, 14)}+${fmt(r.coins)} · +${r.xp} XP`); } else fail('Missing goods'); };
+ACT.help = () => { const r = sendHelp(R.sel); if (r === 'coins') fail('Not enough coins'); else if (r) { haptic(); closeSheet(); } };
+/* an incident: what happened, and help to send */
+export function openIncident(b) {
+  const I = INCIDENTS[b.inc.type], fee = incidentFee(), svc = BUILD[I.svc];
+  R.sel = b;
+  modal(`<button class="x" data-a="mclose">✕</button><div class="inc">${ic(I.icon, 56)}<h2>${I.name}</h2><p>${I.say} Until help comes, half the family stays away.</p>
+    ${b.inc.sent ? `<p class="hint good">${ic('🚨', 16)} Help is on the way!</p>` : `<button class="btn red big" data-a="incgo">${ic('🚨', 16)} Send help from the next town ${costTag(fee)}</button>`}
+    <p class="hint">${W.s.level >= svc.lvl ? `Build a <b>${svc.name}</b> nearby and it will take care of these for free.` : `You’ll be able to build a <b>${svc.name}</b> at level ${svc.lvl}.`}</p></div>`);
+}
+ACT.incgo = () => { const r = sendHelp(R.sel); if (r === 'coins') fail('Not enough coins'); else if (r) { haptic(); closeModal(); refreshHUD(); } };
 ACT.reroll = () => { if (!rerollNeeds(R.sel)) fail('Not enough gems'); else sfx('tap'); };
 
 function slotsHTML(b) {
@@ -229,7 +244,7 @@ function shopPanel(b) {
 ACT.slot = () => { if (addShopSlot(R.sel)) sfx('coin'); else fail('Not enough coins'); };
 function hallPanel() {
   const s = W.s, D = W.derived, pct = Math.min(100, s.tax / D.taxCap * 100);
-  return `<div class="tax">${ic(COIN, 40)}<div><b class="big">${fmt(s.tax)}</b><small>${fmt(D.taxRate)} a minute · holds up to ${fmt(D.taxCap)}</small><div class="bar gold"><u style="width:${pct}%"></u></div></div></div>
+  return `<div class="tax">${ic(COIN, 40)}<div><b class="big">${fmt(s.tax)}</b><small>${fmt(D.taxRate * 60)} an hour · holds up to ${fmt(D.taxCap)}</small><div class="bar gold"><u style="width:${pct}%"></u></div></div></div>
     <button class="btn green big wide" data-a="tax" ${s.tax < 1 ? 'disabled' : ''}>${ic('🪙', 16)} Collect taxes</button>
     <p class="hint">Taxes grow with your population and its happiness.</p>${cityStats()}`;
 }
@@ -247,7 +262,8 @@ function infoPanel(b) {
   if (B.sewer) li.push(`${ic('🚽', 16)} Treats <b>${B.sewer}</b> sewage`);
   if (B.r) li.push(`${ic('📡', 16)} Reaches homes within <b>${B.r}</b> tiles`);
   if (B.happy) li.push(`${ic('😊', 16)} +${B.happy} happiness`);
-  if (B.boost) li.push(`${ic('👥', 16)} +${B.boost}% population nearby`);
+  if (B.boost) li.push(`${ic(SPECS[B.spec].icon, 16)} ${SPECS[B.spec].name}: +${B.boost} toward the nearby homes’ ${SPECS[B.spec].name.toLowerCase()} bonus (up to +${SPECS[B.spec].cap}%)`);
+  if (B.on === 'sand') li.push(`${ic('🏖️', 16)} Stands on sand by the water`);
   if (B.smog) li.push(`${ic('😷', 16)} Pollutes homes within ${B.smog + 1} tiles`);
   let homes = 0; if (B.r) for (const h of W.s.b) if (h.t === 'home' && Math.hypot(h.cx - b.cx, h.cy - b.cy) <= B.r) homes++;
   if (B.r) li.push(`${ic('🏠', 16)} <b>${homes}</b> homes in reach`);
@@ -373,7 +389,18 @@ function openLevelInfo() {
     <p class="hint">Earn XP by building, making goods, upgrading homes and filling orders.</p><h3>Coming up</h3><div class="uns">${soon.map(b => `<div class="un"><img src="${thumb(b.id === 'home' ? 'res1_0' : buildingKey({ t: b.id, lvl: 1, v: 0, uid: 0, done: 0 }, 0), 56)}" alt=""><small>${esc(b.name)}<br>Lv ${b.lvl}</small></div>`).join('')}</div>`);
 }
 function openCityInfo() { modal(`<button class="x" data-a="mclose">✕</button>${cityStats()}<div class="row"><button class="btn ghost" data-a="ov" data-v="power">${ic('⚡', 14)} Power map</button><button class="btn ghost" data-a="ov" data-v="happy">${ic('😊', 14)} Happiness map</button></div>`); }
-ACT.ov = v => { closeModal(); H.overlay(v); };
+ACT.ov = v => { closeModal(); openLens(v); };
+/* ---------- map views ---------- */
+const LENSES = [['happy', '😊', 'Happiness'], ['boost', '👥', 'Bonuses'], ['power', '⚡', 'Power'], ['water', '💧', 'Water'], ['sewer', '🚽', 'Sewage'], ['smog', '😷', 'Pollution'], ['fire', '🚒', 'Fire'], ['police', '🚓', 'Police'], ['clinic', '🏥', 'Health']];
+const LENS_TIP = { happy: 'How happy each home is.', boost: 'Population bonus from parks, schools, fun and landmarks nearby.', power: 'Homes without power.', water: 'Homes without water.', sewer: 'Homes without sewage service.', smog: 'Where industry pollutes.', fire: 'Fire station reach. Homes outside can catch fire.', police: 'Police reach. Homes outside can be broken into.', clinic: 'Clinic and hospital reach. Homes outside can fall sick.' };
+export function openLens(v) {
+  R.overlay = v; closeSheet();
+  const el = $('#lens'); el.hidden = false;
+  el.innerHTML = `<div class="chips">${LENSES.map(([k, e, n]) => `<button class="chipb ${k === v ? 'on' : ''}" data-l="${k}">${ic(e, 16)}<span>${n}</span></button>`).join('')}</div><p>${LENS_TIP[v]}</p><button class="x" data-l="x" aria-label="Close">✕</button>`;
+  el.onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; sfx('tap'); if (b.dataset.l === 'x') closeLens(); else { const sc = el.querySelector('.chips').scrollLeft; openLens(b.dataset.l); el.querySelector('.chips').scrollLeft = sc; } };
+  document.body.classList.add('lensing');
+}
+export function closeLens() { R.overlay = null; $('#lens').hidden = true; document.body.classList.remove('lensing'); }
 
 /* ---------- the menu ---------- */
 export function openMenu() {

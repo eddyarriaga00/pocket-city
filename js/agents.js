@@ -3,7 +3,7 @@
    request for the mayor. */
 import { MAP, BUILD, ITEMS, FIRST, LAST, JOBS } from './data.js';
 import { A, personSheet, spr } from './assets.js';
-import { W, idx, isRoad, inMap, has, unlockedItems } from './world.js';
+import { W, idx, isRoad, inMap, has, unlockedItems, HWY_I } from './world.js';
 import { randomLook } from './paint.js';
 import { R } from './render.js';
 
@@ -24,7 +24,17 @@ export function citizen(id) {
 }
 
 export const Agents = {
-  cars: [], peds: [], visitors: new Map(), t: 0, nextReq: 0,
+  cars: [], peds: [], help: [], visitors: new Map(), t: 0, nextReq: 0,
+
+  /* send a fire truck, police car or ambulance along the roads to a home; onArrive when it gets there */
+  dispatch(b, type, from, onArrive) {
+    const path = route(from, b);
+    if (!path) { setTimeout(onArrive, 1500); return false; }
+    const a = { kind: 'car', type, i: path[0][0], j: path[0][1], t: 0.5, dist: 0, id: Math.random() * 1e6 | 0, speed: 3.4, path, pi: 0, siren: true, onArrive };
+    a.din = a.dout = dirTo(path[0], path[1] || path[0]);
+    this.help.push(a);
+    return true;
+  },
 
   update(dt) {
     const D = W.derived, s = W.s; if (!D) return;
@@ -38,6 +48,8 @@ export const Agents = {
     if (this.cars.length > nCar) this.cars.length = nCar;
     if (this.peds.length > nPed) this.peds.length = nPed;
     for (const a of this.cars) step(a, dt);
+    for (const a of this.help) step(a, dt);
+    this.help = this.help.filter(a => !a.gone);
     for (const a of this.peds) step(a, dt);
     this.cars = this.cars.filter(a => !a.gone); this.peds = this.peds.filter(a => !a.gone);
     /* someone has a request */
@@ -49,7 +61,7 @@ export const Agents = {
     /* park visitors follow the parks */
     for (const b of s.b) {
       const B = BUILD[b.t];
-      if (b.done || !(B.cat === 'park' || B.cat === 'land')) continue;
+      if (b.done || !(B.cat === 'park' || B.cat === 'land' || B.cat === 'fun')) continue;
       if (!this.visitors.has(b.uid)) this.visitors.set(b.uid, makeVisitors(b));
       for (const v of this.visitors.get(b.uid)) updateVisitor(v, b, dt);
     }
@@ -57,6 +69,7 @@ export const Agents = {
   },
 
   collect(list, t, range) {
+    for (const a of this.help) { const p = pos(a); list.push({ k: p.i + p.j - 0.05, f: () => drawCar(a, p, t) }); }
     for (const a of this.cars) { const p = pos(a); if (p.i < range.i0 - 1 || p.i > range.i1 || p.j < range.j0 - 1 || p.j > range.j1) continue; list.push({ k: p.i + p.j - 0.05, f: () => drawCar(a, p) }); }
     for (const a of this.peds) { const p = pos(a); if (p.i < range.i0 - 1 || p.i > range.i1 || p.j < range.j0 - 1 || p.j > range.j1) continue; a.sp = p; list.push({ k: p.i + p.j, f: () => drawPed(a, p, t) }); }
     for (const [uid, vs] of this.visitors) for (const v of vs) { list.push({ k: v.i + v.j + (v.front ? 0.6 : 0), f: () => drawVisitor(v, t) }); }
@@ -80,7 +93,7 @@ export const Agents = {
     for (const o of this.peds) if (o.req && o.sp) { const X = (o.sp.i - o.sp.j) * 32, Y = (o.sp.i + o.sp.j) * 16 - 34; if (Math.abs(wx - X) < 11 && Math.abs(wy - Y) < 12) return o; }
     return best;
   },
-  reset() { this.cars = []; this.peds = []; this.visitors.clear(); },
+  reset() { this.cars = []; this.peds = []; this.help = []; this.visitors.clear(); },
 };
 
 function makeRequest() {
@@ -108,7 +121,27 @@ function spawn(kind, roads) {
   a.dout = nextDir(a, i, j, din);
   return a;
 }
+const dirTo = (p, q) => q[0] > p[0] ? 1 : q[0] < p[0] ? 3 : q[1] > p[1] ? 2 : 0;
+/* the shortest way by road from a start (a building's doorstep, or where the highway comes in) to a home */
+function route(from, b) {
+  const B = BUILD[b.t], goal = new Set();
+  for (let x = -1; x <= B.w; x++) for (let y = -1; y <= B.d; y++) if ((x === -1 || x === B.w) !== (y === -1 || y === B.d) && isRoad(b.i + x, b.j + y)) goal.add(idx(b.i + x, b.j + y));
+  if (!goal.size) return null;
+  let starts = [];
+  if (from) { const F = BUILD[from.t]; for (let x = -1; x <= F.w; x++) for (let y = -1; y <= F.d; y++) if (isRoad(from.i + x, from.j + y)) starts.push([from.i + x, from.j + y]); }
+  /* help from the next town comes in on the highway, from the point nearest the home */
+  if (!starts.length) { let best = 1e9; for (let j = 0; j < MAP; j++) if (W.s.road[idx(HWY_I, j)] === 2) { const d = Math.hypot(HWY_I - b.i, j - b.j); if (d < best) { best = d; starts = [[HWY_I, j]]; } } }
+  const prev = new Map(), q = [];
+  for (const s of starts) { prev.set(idx(s[0], s[1]), -1); q.push(s); }
+  for (let h = 0; h < q.length; h++) {
+    const [i, j] = q[h], k = idx(i, j);
+    if (goal.has(k)) { const path = []; let c = k; while (c !== -1) { path.push([c % MAP, Math.floor(c / MAP)]); c = prev.get(c); } return path.reverse(); }
+    for (let d = 0; d < 4; d++) { const x = i + DX[d], y = j + DY[d], kk = idx(x, y); if (isRoad(x, y) && !prev.has(kk)) { prev.set(kk, k); q.push([x, y]); } }
+  }
+  return null;
+}
 function nextDir(a, i, j, din) {
+  if (a.path) { const nx = a.path[a.pi + 1]; return nx ? dirTo([i, j], nx) : din; }
   const back = (din + 2) % 4;
   let opts = [0, 1, 2, 3].filter(d => d !== back && isRoad(i + DX[d], j + DY[d]));
   if (!opts.length) opts = isRoad(i + DX[back], j + DY[back]) ? [back] : [];
@@ -122,10 +155,19 @@ function step(a, dt) {
   if (a.wait > 0) { a.wait -= dt; return; }
   /* cars keep their distance from the car ahead in the same tile and lane */
   if (a.kind === 'car') for (const o of Agents.cars) if (o !== a && o.i === a.i && o.j === a.j && o.din === a.din && o.t > a.t && o.t - a.t < 0.45) return;
+  if (a.path && a.pi >= a.path.length - 1 && a.t >= 0.5) {
+    /* there: park with the lights going, then hand over and drive on like anyone else */
+    if (!a.parked) { a.parked = true; a.wait = 2.6; return; }
+    if (a.onArrive) { const f = a.onArrive; a.onArrive = null; f(); }
+    a.path = null; a.siren = false; a.speed = 1.2; a.parked = false; a.dout = nextDir(a, a.i, a.j, a.din);
+    setTimeout(() => { a.gone = true; }, 9000);
+    return;
+  }
   const v = a.speed * dt;
   a.t += v; a.dist += v;
   while (a.t >= 1) {
     a.t -= 1;
+    if (a.path) a.pi++;
     const ni = a.i + DX[a.dout], nj = a.j + DY[a.dout];
     if (!isRoad(ni, nj)) { a.gone = true; return; }
     if (a.kind === 'ped' && a.dout === (a.din + 2) % 4) a.side = -a.side;
@@ -149,11 +191,20 @@ function pos(a) {
   const dx = 2 * u * (C[0] - E[0]) + 2 * t * (X[0] - C[0]), dy = 2 * u * (C[1] - E[1]) + 2 * t * (X[1] - C[1]);
   return { i: a.i + x, j: a.j + y, dx, dy };
 }
-function drawCar(a, p) {
+function drawCar(a, p, t) {
   const d = Math.abs(p.dx) > Math.abs(p.dy) ? (p.dx > 0 ? 1 : 3) : (p.dy > 0 ? 2 : 0);
   const key = `car${a.type}${CARKEY[d]}`, s = A.meta.s[key]; if (!s) return;
   const U = p.i * 32, V = p.j * 32, X = Math.round(U - V), Y = Math.round((U + V) / 2 - 16);
   R.ctx.drawImage(A.blend, s[0], s[1], s[2], s[3], X - s[4], Y - s[5], s[2], s[3]);
+  if (a.siren) {
+    /* flashing lights: red/blue, a glow on the road */
+    const c = R.ctx, on = Math.floor((t || performance.now()) / 160) % 2;
+    c.globalCompositeOperation = 'lighter';
+    c.fillStyle = on ? 'rgba(255,60,60,0.55)' : (a.type === 11 ? 'rgba(80,120,255,0.6)' : 'rgba(255,200,80,0.45)');
+    c.beginPath(); c.ellipse(X, Y + 12, 11, 6, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = on ? '#ff6a6a' : '#8ab0ff'; c.fillRect(X - 1, Y + 1 - (a.type === 11 ? 0 : 3), 3, 2);
+    c.globalCompositeOperation = 'source-over';
+  }
   /* headlights at night */
   if (R.night > 0.4) {
     const c = R.ctx, fx = X + (DX[d] - DY[d]) * 9, fy = Y + 16 + (DX[d] + DY[d]) * 4.5;
@@ -193,10 +244,11 @@ function drawPed(a, p, t) {
 /* park visitors: standing, chatting, cheering; on a court, a pickup game */
 function makeVisitors(b) {
   const B = BUILD[b.t], vs = [], r = srand(b.uid * 31 + 5);
-  const n = b.t === 'court' ? 4 : b.t === 'arena' ? 6 : b.t === 'park' || b.t === 'statue' ? 1 + Math.floor(r() * 2) : 3;
+  const n = b.t === 'court' ? 4 : b.t === 'arena' ? 6 : B.w === 1 ? 1 + Math.floor(r() * 2) : 3;
   for (let k = 0; k < n; k++) {
     const v = { b, id: 500000 + b.uid * 10 + k, i: b.i + 0.2 + r() * (B.w - 0.4), j: b.j + 0.2 + r() * (B.d - 0.4), anim: ['idle', 'talk', 'cheer', 'idle'][Math.floor(r() * 4)], dir: r() < 0.5 ? [1, 0.01] : [-0.01, -1], ph: r() * 10, front: false };
     if (b.t === 'court') { v.player = true; v.anim = 'jog'; v.tx = v.i; v.tj = v.j; v.team = k % 2; }
+    if (b.t === 'cinema') { v.i = b.i + 0.5 + k * 0.45; v.j = b.j + B.d - 0.1; v.front = true; v.anim = k === 0 ? 'talk' : 'idle'; v.dir = [-0.01, -1]; }
     if (b.t === 'arena') { v.i = b.i + 1 + r() * 1.5; v.j = b.j + B.d - 0.15 - r() * 0.3; v.front = true; v.anim = r() < 0.6 ? 'cheer' : 'idle'; }
     if (b.t === 'plaza') { const a = k / n * Math.PI * 2; v.i = b.i + 1 + Math.cos(a) * 0.72; v.j = b.j + 1 + Math.sin(a) * 0.72; v.dir = [-Math.cos(a), -Math.sin(a)]; }
     if (b.t === 'pond') { v.i = b.i + 0.35 + k * 0.5; v.j = b.j + 1.85; }

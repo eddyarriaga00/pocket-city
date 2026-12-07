@@ -90,16 +90,21 @@ export const BUILD = {
   fire: { name: 'Fire Station', cat: 'service', w: 2, d: 2, cost: 3000, grow: 1.3, lvl: 3, r: 9, happy: 12, desc: 'Keeps homes in reach safe from fire.' },
   police: { name: 'Police Station', cat: 'service', w: 2, d: 2, cost: 3500, grow: 1.3, lvl: 4, r: 9, happy: 12, desc: 'Keeps the streets in reach safe.' },
   clinic: { name: 'Health Clinic', cat: 'service', w: 2, d: 2, cost: 4000, grow: 1.3, lvl: 6, r: 8, happy: 12, desc: 'Care for the homes in reach.' },
-  school: { name: 'School', cat: 'service', w: 2, d: 2, cost: 6000, grow: 1.3, lvl: 8, r: 9, happy: 10, desc: 'Education for the homes in reach.' },
+  school: { name: 'School', cat: 'edu', w: 2, d: 2, cost: 6000, grow: 1.3, lvl: 8, r: 9, happy: 8, spec: 'edu', boost: 14, desc: 'Lessons, a running track, a playground.' },
+  library: { name: 'Library', cat: 'edu', w: 2, d: 2, cost: 5000, grow: 1.25, lvl: 7, r: 8, happy: 6, spec: 'edu', boost: 10, desc: 'Quiet rooms full of books.' },
+  university: { name: 'Pocket University', cat: 'edu', w: 3, d: 3, cost: 30000, lvl: 14, max: 1, r: 13, happy: 12, spec: 'edu', boost: 30, desc: 'A clock tower over a leafy quad. A big boost for a wide area.' },
   hospital: { name: 'Hospital', cat: 'service', w: 3, d: 3, cost: 15000, grow: 1.3, lvl: 12, r: 14, happy: 14, desc: 'Top care for a wide area.' },
 
-  park: { name: 'Small Park', cat: 'park', w: 1, d: 1, cost: 500, grow: 1.08, lvl: 2, r: 3, happy: 6, boost: 4, desc: 'Trees, a bench, a lamp.' },
-  plaza: { name: 'Fountain Plaza', cat: 'park', w: 2, d: 2, cost: 2500, grow: 1.12, lvl: 5, r: 5, happy: 8, boost: 8, desc: 'A fountain to meet at.' },
-  court: { name: 'Basketball Court', cat: 'park', w: 2, d: 2, cost: 3200, grow: 1.12, lvl: 6, r: 6, happy: 10, boost: 10, desc: 'Pickup games every day. Citizens come to play.' },
-  pond: { name: 'Duck Pond', cat: 'park', w: 2, d: 2, cost: 4500, grow: 1.12, lvl: 8, r: 6, happy: 10, boost: 10, desc: 'Ducks, cattails and quiet.' },
-  statue: { name: 'Mayor Statue', cat: 'land', w: 1, d: 1, cost: 6000, grow: 1.3, lvl: 7, r: 5, happy: 8, boost: 8, desc: 'You, in bronze, holding a ball.' },
-  arena: { name: 'Pocket Arena', cat: 'land', w: 3, d: 3, cost: 40000, lvl: 10, max: 1, r: 12, happy: 16, boost: 25, desc: 'Home of the city’s pro basketball team. A huge boost for the area.' },
-  ferris: { name: 'Ferris Wheel', cat: 'land', w: 2, d: 2, cost: 25000, lvl: 12, max: 1, r: 10, happy: 14, boost: 18, desc: 'Lights up the night skyline.' },
+  park: { name: 'Small Park', cat: 'park', w: 1, d: 1, cost: 500, grow: 1.08, lvl: 2, r: 3, happy: 6, spec: 'parks', boost: 5, desc: 'Trees, a bench, a lamp.' },
+  plaza: { name: 'Fountain Plaza', cat: 'park', w: 2, d: 2, cost: 2500, grow: 1.12, lvl: 5, r: 5, happy: 8, spec: 'parks', boost: 9, desc: 'A fountain to meet at.' },
+  pond: { name: 'Duck Pond', cat: 'park', w: 2, d: 2, cost: 4500, grow: 1.12, lvl: 8, r: 6, happy: 10, spec: 'parks', boost: 12, desc: 'Ducks, cattails and quiet.' },
+  beachhut: { name: 'Beach Hut', cat: 'park', w: 1, d: 1, cost: 1800, grow: 1.1, lvl: 5, on: 'sand', r: 5, happy: 8, spec: 'beach', boost: 10, desc: 'A lifeguard tower and umbrellas. Must stand on sand.' },
+  court: { name: 'Basketball Court', cat: 'fun', w: 2, d: 2, cost: 3200, grow: 1.12, lvl: 6, r: 6, happy: 10, spec: 'fun', boost: 10, desc: 'Pickup games every day. Citizens come to play.' },
+  cinema: { name: 'Cinema', cat: 'fun', w: 2, d: 2, cost: 9000, grow: 1.2, lvl: 9, r: 8, happy: 10, spec: 'fun', boost: 14, desc: 'A marquee of lights and tonight’s double feature.' },
+  ferris: { name: 'Ferris Wheel', cat: 'fun', w: 2, d: 2, cost: 25000, lvl: 12, max: 1, r: 10, happy: 14, spec: 'fun', boost: 22, desc: 'Lights up the night skyline.' },
+  arena: { name: 'Pocket Arena', cat: 'fun', w: 3, d: 3, cost: 40000, lvl: 10, max: 1, r: 12, happy: 16, spec: 'fun', boost: 30, desc: 'Home of the city’s pro basketball team. A huge boost for the area.' },
+  statue: { name: 'Mayor Statue', cat: 'land', w: 1, d: 1, cost: 6000, grow: 1.3, lvl: 7, r: 5, happy: 8, spec: 'land', boost: 10, desc: 'You, in bronze, holding a ball.' },
+  lighthouse: { name: 'Lighthouse', cat: 'land', w: 1, d: 1, cost: 12000, lvl: 11, max: 1, on: 'sand', r: 9, happy: 10, spec: 'land', boost: 18, desc: 'Red and white, lit all night. Must stand on sand.' },
 
   factory: { name: 'Factory', cat: 'industry', w: 2, d: 2, cost: 1000, grow: 2.2, lvl: 1, maxBy: [[1, 1], [3, 2], [6, 3], [10, 4], [15, 5]], smog: 3, desc: 'Makes raw materials, several at once.' },
   supplies: { name: 'Building Supplies Store', cat: 'shop', w: 2, d: 2, cost: 2000, lvl: 3, max: 1, desc: 'Nails, planks, bricks, cement, glue, paint.' },
@@ -120,7 +125,7 @@ for (const [id, b] of Object.entries(BUILD)) b.id = id;
 export const CATS = [
   { id: 'home', name: 'Homes', icon: '🏠' }, { id: 'road', name: 'Roads', icon: '🛣️' }, { id: 'util', name: 'Utilities', icon: '⚡' },
   { id: 'industry', name: 'Industry', icon: '🏭' }, { id: 'shop', name: 'Shops', icon: '🏪' }, { id: 'service', name: 'Services', icon: '🚒' },
-  { id: 'park', name: 'Parks', icon: '🌳' }, { id: 'land', name: 'Landmarks', icon: '🏟️' }, { id: 'civic', name: 'City', icon: '🏛️' },
+  { id: 'edu', name: 'Education', icon: '🎓' }, { id: 'park', name: 'Parks', icon: '🌳' }, { id: 'fun', name: 'Fun', icon: '🎬' }, { id: 'land', name: 'Landmarks', icon: '🗽' }, { id: 'civic', name: 'City', icon: '🏛️' },
 ];
 
 /* homes: residents per level, and what a home needs from the utilities at each level */
@@ -147,3 +152,21 @@ export const landCost = n => ({ coins: Math.round(3000 * Math.pow(1.7, n)), lvl:
 export const FIRST = ['Ava', 'Marcus', 'Leah', 'Dante', 'Mia', 'Jalen', 'Sofia', 'Theo', 'Nia', 'Omar', 'Ruby', 'Kai', 'Zoe', 'Luis', 'Ivy', 'Malik', 'Elena', 'Noah', 'Priya', 'Andre', 'Hana', 'Jonah', 'Aisha', 'Mateo', 'Lily', 'Darius', 'Chloe', 'Felix', 'Imani', 'Hugo', 'Nora', 'Rafael', 'Tessa', 'Kofi', 'Maya', 'Desmond', 'Lena', 'Isaac', 'Rosa', 'Tariq', 'June', 'Victor', 'Amara', 'Eli', 'Gia', 'Bruno', 'Sana', 'Otis'];
 export const LAST = ['Vale', 'Thornton', 'Reyes', 'Okafor', 'Kim', 'Moreau', 'Patel', 'Novak', 'Brooks', 'Santos', 'Berzins', 'Haddad', 'Nguyen', 'Carter', 'Ito', 'Mensah', 'Rossi', 'Diaz', 'Larsen', 'Ward', 'Chen', 'Hughes', 'Alvarez', 'Banks', 'Silva', 'Fischer', 'Owens', 'Duarte', 'Park', 'Quinn'];
 export const JOBS = ['Teacher', 'Nurse', 'Baker', 'Engineer', 'Barista', 'Firefighter', 'Coder', 'Plumber', 'Artist', 'Mechanic', 'Chef', 'Librarian', 'Electrician', 'Gardener', 'Pro hooper', 'Bus driver', 'Architect', 'Florist', 'Student', 'Retired', 'Journalist', 'Carpenter', 'DJ', 'Coach'];
+
+/* specializations: each raises the population of homes in reach. Within one kind the boosts stack with diminishing
+   returns toward a cap, so a mix of kinds beats a pile of one. */
+export const SPECS = {
+  parks: { name: 'Parks', icon: '🌳', cap: 50 },
+  edu: { name: 'Education', icon: '🎓', cap: 50 },
+  fun: { name: 'Fun', icon: '🎬', cap: 50 },
+  land: { name: 'Landmarks', icon: '🗽', cap: 50 },
+  beach: { name: 'Beach', icon: '🏖️', cap: 40 },
+};
+export const specBoost = (spec, sum) => Math.round(SPECS[spec].cap * (1 - Math.exp(-sum / SPECS[spec].cap)));
+
+/* incidents: a home outside a service's reach sometimes needs it. They only begin once that service can be built. */
+export const INCIDENTS = {
+  fire: { name: 'Fire!', icon: '🔥', svc: 'fire', car: 12, lvl: 3, say: 'Smoke is pouring out of a home!' },
+  crime: { name: 'Break-in', icon: '🦹', svc: 'police', car: 11, lvl: 4, say: 'Someone broke into a home.' },
+  sick: { name: 'Sick residents', icon: '🤒', svc: 'clinic', car: 13, lvl: 6, say: 'A family is sick and needs a doctor.' },
+};

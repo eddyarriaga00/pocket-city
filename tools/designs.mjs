@@ -599,3 +599,114 @@ export function carSprite(kind, col, dir) {
   if (kind === 'police' || kind === 'fire' || kind === 'ambulance') S.push(box(14.5, 14.5, kind === 'police' ? 9.6 : 12, 17.5, 17.5, kind === 'police' ? 10.6 : 13, lamp(kind === 'police' ? '#3a6aff' : '#ff3a3a', kind === 'police' ? [90, 130, 255] : [255, 70, 60])));
   return { w: 1, d: 1, solids: S, outlineBase: true };
 }
+
+/* ---------- v2: education, entertainment, the beach ---------- */
+const sandYard = (w, d, seed = 0) => box(0, 0, -1, w * T, d * T, 0, (p, n) => n[2] < 0.7 ? { c: hex('#c8a86e') } : { c: hash(Math.floor(p[0]), Math.floor(p[1]), seed) < 0.1 ? hex('#e6cf98') : hash(Math.floor(p[0] / 2), Math.floor(p[1] / 2), seed + 1) < 0.2 ? hex('#f2dda8') : hex('#ecd6a0') });
+export function library() {
+  const S = [pave(0, 0, 64, 64, '#ddd5c4', 0.3, { grid: 8 })];
+  const W = wall({ base: '#b8644a', brick: true, windows: { pu: 9, pv: 13, w: 5, h: 10, ou: 2, ov: 3, frame: '#f2ead8', glass: '#9cc8e0', v0: 3, v1: 26, lit: 0.6, sill: '#f2ead8' }, bands: [{ v0: 0, v1: 2, c: '#e8dcc4' }, { v0: 26, v1: 28, c: '#e8dcc4' }] });
+  S.push(box(6, 6, 0, 50, 40, 28, W), box(5, 5, 28, 51, 41, 30, plain('#e8dcc4')));
+  /* a stone portico with columns and wide steps */
+  S.push(box(16, 40, 0, 40, 50, 1.2, plain('#e8e2d4')), box(17, 40, 1.2, 39, 48, 2.4, plain('#f0eadc')));
+  for (let k = 0; k < 4; k++) S.push(cyl(19.5 + k * 5.6, 46, 1.2, 2.4, 22, wall({ base: '#fbf7ee' })));
+  S.push(box(16, 40, 22, 40, 48, 24, plain('#f4eee0')), gable(16, 40, 40, 48.5, 24, 30, 'x', gableEnd(wall({ base: '#f4eee0' }), shingles('#4a6a5a'))));
+  /* a green roof with a skylight */
+  S.push(hip(4, 4, 52, 42, 30, 38, shingles('#4a6a5a')), box(22, 16, 37, 34, 28, 39, (p, n) => ({ c: n[2] > 0.5 ? hex('#a8d8f0') : hex('#e8dcc4'), e: [255, 220, 150] })));
+  /* a book emblem over the door, a reading bench, trees */
+  S.push(emblemL(24.5, 48.6, 25, ['XXX.XXX', 'X.XXX.X', 'XXX.XXX'], { '.': '#f4eee0', X: '#3a6a9a' }));
+  S.push(...bench(44, 54, 'x'), ...bench(6, 54, 'x'), ...lampPost(56, 46, 14), ...tree(56, 10, 0.6, 0, 4), ...tree(58, 26, 0.55, 2, 5));
+  return { w: 2, d: 2, solids: S };
+}
+export function cinema() {
+  const S = [pave(0, 0, 64, 64, '#2e2a36', 0.3, { grid: 8 })];
+  const W = wall({ base: '#8a2a3a', panels: 4, bands: [{ v0: 0, v1: 3, c: '#3a1a24' }, { v0: 30, v1: 32, c: '#f2c84a' }], doors: [{ face: 'left', u0: 14, u1: 34, h: 11, glass: '#ffd890', frame: '#f2c84a' }] });
+  S.push(box(6, 6, 0, 48, 42, 32, W), box(5, 5, 32, 49, 43, 34, plain('#3a1a24')));
+  /* the marquee: a lit canopy with bulbs, and posters either side */
+  S.push(box(8, 42, 13, 46, 52, 18, (p, n) => ({ c: n[2] > 0.5 ? hex('#f4f0e0') : mod(p[0] + p[1], 3) < 1.2 ? hex('#fff0a0') : hex('#f2c84a'), e: n[2] > 0.5 ? null : [255, 230, 140] })));
+  S.push(box(9, 51.8, 14, 45, 52.4, 17.4, (p, n) => ({ c: mod(p[0], 6) < 4 ? hex('#1a1a22') : hex('#fff4c0'), e: mod(p[0], 6) < 4 ? null : [255, 240, 190] })));
+  for (const x of [4, 39]) S.push(box(x + 4, 42, 2, x + 9, 42.8, 10, (p, n) => ({ c: hex(x < 20 ? '#3a8ae0' : '#e05a8a'), e: x < 20 ? [120, 180, 255] : [255, 130, 180] })));
+  /* the tall blade sign */
+  S.push(box(44, 30, 10, 47, 34, 54, (p, n) => ({ c: mod(p[2], 7) < 1.2 ? hex('#ffe080') : hex('#c0303a'), e: mod(p[2], 7) < 1.2 ? [255, 230, 130] : null })));
+  S.push(box(44.5, 29.5, 52, 46.5, 34.5, 56, lamp('#fff4c0', [255, 245, 200])));
+  S.push(...acUnit(14, 12, 34), ...acUnit(30, 16, 34), ...lampPost(58, 58, 14));
+  return { w: 2, d: 2, solids: S };
+}
+export function beachHut() {
+  const S = [sandYard(1, 1, 3)];
+  /* a lifeguard tower on stilts */
+  for (const [x, y] of [[5, 5], [15, 5], [5, 15], [15, 15]]) S.push(box(x, y, 0, x + 1.4, y + 1.4, 12, plain('#e8e0d0')));
+  S.push(box(4, 4, 12, 17, 17, 13.5, plain('#c89a5a')), box(5, 5, 13.5, 16, 16, 21, wall({ base: '#e0403a', windows: { pu: 11, pv: 7, w: 7, h: 4, ou: 2, ov: 2, frame: '#ffffff', glass: '#9cd8f0' } })), wedge(3, 3, 18, 18, 21, 25, 'x', plain('#f4f4f0'), { thick: 1 }));
+  S.push(wedge(17, 8, 24, 13, 0, 12, '-x', plain('#c89a5a'), { thick: 1 }));
+  S.push(...flag(19, 4, 0, '#f2c84a'));
+  /* an umbrella and towels */
+  S.push(cyl(24, 24, 0.5, 0, 9, plain('#e8e0d0')), cone(24, 24, 7, 8, 12, (p, n) => ({ c: mod(Math.atan2(p[1] - 24, p[0] - 24) * 4 / Math.PI, 2) < 1 ? hex('#3a8ae0') : hex('#ffffff') })));
+  S.push(box(18, 24, 0, 22, 31, 0.5, plain('#f07a9a')), box(26, 16, 0, 31, 20, 0.5, plain('#f2c84a')));
+  S.push(ell(27, 28, 1.6, 1.6, 1.6, 1.6, (p, n) => ({ c: p[2] > 1.6 ? hex('#ffffff') : hex('#e0403a') })));
+  return { w: 1, d: 1, solids: S };
+}
+export function lighthouse() {
+  const S = [sandYard(1, 1, 7)];
+  S.push(ell(8, 24, 0, 6, 5, 3, plain('#8a8a90')), ell(25, 8, 0, 5, 6, 3, plain('#7a7a82')));
+  /* the keeper's cottage */
+  S.push(box(18, 18, 0, 30, 30, 8, wall({ base: '#f4f0e8', windows: { pu: 12, pv: 8, w: 3, h: 3, ou: 4, ov: 2, frame: '#2a4a6a', glass: '#9cd8f0', lit: 0.8 } })), gable(17, 17, 31, 31, 8, 13, 'x', gableEnd(wall({ base: '#f4f0e8' }), shingles('#c0303a'))));
+  /* the striped tower and its lamp room */
+  S.push(cyl(12, 12, 6, 0, 52, (p, n) => ({ c: mod(p[2], 14) < 7 ? hex('#e0403a') : hex('#f8f6f0') })));
+  S.push(cyl(12, 12, 7.5, 52, 54, plain('#2a2a32')), cyl(12, 12, 4.5, 54, 60, (p, n) => ({ c: mod(Math.atan2(p[1] - 12, p[0] - 12) * 6 / Math.PI, 2) < 0.3 ? hex('#2a2a32') : hex('#fff6c0'), e: [255, 240, 170] })));
+  S.push(cone(12, 12, 5.5, 60, 66, plain('#2a2a32')), cyl(12, 12, 0.5, 66, 70, plain('#2a2a32')));
+  return { w: 1, d: 1, solids: S };
+}
+export function university() {
+  const S = [yard(3, 3, { seed: 31, c: '#78c560' })];
+  /* paths across the quad */
+  S.push(box(0, 44, -1, 96, 52, 0.3, plain('#d8c8a0')), box(44, 52, -1, 52, 96, 0.3, plain('#d8c8a0')));
+  const W = wall({ base: '#d8c4a0', stucco: true, windows: { pu: 8, pv: 11, w: 4, h: 7, ou: 2, ov: 2, frame: '#f4eee0', glass: '#8cbcd8', v0: 3, v1: 30, lit: 0.7 }, bands: [{ v0: 30, v1: 32, c: '#b8a480' }], doors: [{ face: 'left', u0: 30, u1: 40, h: 12, color: '#6a4a2a', frame: '#f4eee0' }] });
+  /* the great hall with its clock tower */
+  S.push(box(6, 6, 0, 74, 36, 32, W), gable(4, 4, 76, 38, 32, 44, 'x', gableEnd(W, shingles('#4a5a7a'))));
+  S.push(box(32, 30, 0, 46, 44, 58, wall({ base: '#d8c4a0', stucco: true, windows: { pu: 14, pv: 12, w: 3, h: 6, ou: 5, ov: 3, frame: '#f4eee0', glass: '#8cbcd8', v0: 4, v1: 40 } })));
+  S.push(box(31.5, 43.6, 44, 46.5, 44.4, 54, (p, n) => { const r = Math.hypot(p[0] - 39, p[2] - 49); return { c: r < 4.2 ? (r < 3.4 ? (Math.abs(p[0] - 39) < 0.5 && p[2] > 49 || Math.abs(p[2] - 49) < 0.5 && p[0] > 39 ? hex('#2a2a32') : hex('#fff8e0')) : hex('#c8a040')) : hex('#d8c4a0'), e: r < 3.4 ? [255, 240, 200] : null }; }));
+  S.push(hip(30, 28, 48, 46, 58, 70, shingles('#4a5a7a')), cyl(39, 37, 0.5, 70, 75, plain('#c8a040')));
+  /* a side wing */
+  S.push(box(6, 58, 0, 36, 88, 24, W), hip(4, 56, 38, 90, 24, 34, shingles('#4a5a7a')));
+  /* the quad: a fountain, trees, benches, students' bikes */
+  S.push(cyl(70, 70, 8, 0, 2, wall({ base: '#d8d0c0' })), cyl(70, 70, 7, 0, 2.4, (p, n) => ({ c: n[2] > 0.5 ? hex('#6ab8ee') : hex('#c8c0b0'), flat: n[2] > 0.5 })), cyl(70, 70, 1.2, 2, 7, plain('#e8e0d0')));
+  for (const [x, y, k] of [[58, 60, 1], [86, 58, 2], [88, 86, 3], [60, 88, 4], [86, 8, 5], [88, 30, 6]]) S.push(...tree(x, y, 0.75, k % 3 === 0 ? 1 : 0, k));
+  S.push(...bench(56, 76, 'x'), ...bench(76, 56, 'y'), ...lampPost(52, 56, 14), ...lampPost(92, 52, 14));
+  S.push(...flag(80, 40, 0, '#3a5ab0'));
+  return { w: 3, d: 3, solids: S };
+}
+/* boats, for the sea and the lake: a sailboat and a little ferry, facing along x or y */
+export function boat(kind, dir) {
+  const ax = dir[1], sg = dir[0] === '+' ? 1 : -1, S = [];
+  const L = kind === 'ferry' ? 26 : 16, Wd = kind === 'ferry' ? 10 : 7, c = 16;
+  const R = (u0, v0, z0, u1, v1, z1, m) => ax === 'x' ? box(c + Math.min(u0 * sg, u1 * sg), c + v0, z0, c + Math.max(u0 * sg, u1 * sg), c + v1, z1, m) : box(c + v0, c + Math.min(u0 * sg, u1 * sg), z0, c + v1, c + Math.max(u0 * sg, u1 * sg), z1, m);
+  const hull = kind === 'ferry' ? '#f4f4f0' : '#f8f6f0', stripe = kind === 'ferry' ? '#2a5ab0' : '#e0403a';
+  S.push(R(-L / 2, -Wd / 2, -1, L / 2 - 4, Wd / 2, 2, plain(hull)), R(L / 2 - 4, -Wd / 2 + 1.5, -1, L / 2, Wd / 2 - 1.5, 2, plain(hull)), R(-L / 2, -Wd / 2 - 0.1, 0, L / 2 - 4, Wd / 2 + 0.1, 0.8, plain(stripe)));
+  if (kind === 'ferry') {
+    S.push(R(-L / 2 + 3, -Wd / 2 + 1, 2, L / 2 - 7, Wd / 2 - 1, 7, wall({ base: '#f4f4f0', windows: { pu: 4, pv: 5, w: 2.5, h: 2, ou: 0.8, ov: 2, glass: '#5a8ab8', lit: 0.9 } })), R(-L / 2 + 2, -Wd / 2 + 0.5, 7, L / 2 - 6, Wd / 2 - 0.5, 8, plain(stripe)));
+    S.push(R(-2, -1.5, 8, 1, 1.5, 12, plain('#e0403a')));
+  } else {
+    const mx = ax === 'x' ? c + sg * 1 : c, my = ax === 'x' ? c : c + sg * 1;
+    S.push(cyl(mx, my, 0.5, 2, 22, plain('#8a6a4a')));
+    /* the sail: a thin slab that narrows to the top */
+    for (let k = 0; k < 9; k++) { const h = 3 + k * 2, len = 9 * (1 - k / 10); S.push(R(1 - len, -0.3, h, 1, 0.3, h + 2, plain(k % 4 === 3 ? '#e0403a' : '#ffffff'))); }
+  }
+  return { w: 1, d: 1, solids: S, outlineBase: true };
+}
+/* a little plane towing a banner, flying along +x */
+export function plane() {
+  const S = [];
+  S.push(box(30, 14, 40, 46, 18, 44, plain('#f4f4f0')), box(46, 14.5, 40.5, 49, 17.5, 43.5, plain('#e0403a')));
+  S.push(box(36, 4, 43, 41, 28, 44, plain('#e0403a')), box(30, 11, 44, 32.5, 21, 45, plain('#f4f4f0')), box(30, 15.4, 44, 32.5, 16.6, 48, plain('#e0403a')));
+  S.push(box(41, 15, 44, 44, 17, 45.5, plain('#7ab8e0')));
+  /* the banner and its line */
+  S.push(box(14, 15.8, 42, 30, 16.2, 42.4, plain('#3a3a40')));
+  S.push(box(0, 15.8, 38, 14, 16.2, 45, (p, n) => ({ c: mod(p[0], 4) < 2 && p[2] > 40 && p[2] < 43 ? hex('#e0403a') : hex('#fff4c0') })));
+  return { w: 2, d: 1, solids: S, outlineBase: true };
+}
+/* a home that burned: charred walls and a tarp, until it's fixed */
+export function ruin() {
+  const S = [yard(2, 2, { seed: 41, c: '#8a9a5a' })];
+  S.push(box(12, 12, 0, 50, 48, 10, wall({ base: '#4a4440' })), box(14, 14, 10, 48, 46, 11, plain('#2a2420')));
+  S.push(box(20, 20, 11, 40, 40, 12, plain('#3a7ad0')));
+  return { w: 2, d: 2, solids: S };
+}
